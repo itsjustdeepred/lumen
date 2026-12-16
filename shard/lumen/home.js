@@ -822,8 +822,12 @@ function loadState() {
     if (!S.idle) $('shade').style.opacity = d.darkening / 100;
     if ((first || sig !== S.sig) && !S.moving && !(S.menu && S.menu.where === 'home')) { S.sig = sig; buildRows(); }
     tick();
-  }).catch(function () { /* the server may be starting; the next round tries again */ });
+    if (d.partial) soon();
+  }).catch(function () { soon(); /* the server may be starting */ });
 }
+// A row built without the TV's app list (Vetro still waking up) is asked for again in a few seconds, not in a minute.
+var soonTimer = null;
+function soon() { if (!soonTimer) soonTimer = setTimeout(function () { soonTimer = null; if (!document.hidden) loadState(); }, 5000); }
 function loadHa() {
   return api('/api/ha?lang=' + LANG).then(function (d) { S.ha = d; renderWeather(); renderInfo(); if (!S.adjusting && !acting) renderCards(); tick(); }).catch(function () {});
 }

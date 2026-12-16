@@ -123,8 +123,16 @@ devices (`bt_adapter_foreach_bonded_device`, `bt_audio_connect`), the calls Vetr
 output card. The helper travels inside the Shard as base64 and is written to `share/lumen/bin` the first time,
 checked against its SHA-256.
 
-It contacts Vetro on 127.0.0.1, Open-Meteo (if the weather comes from the internet), your Home Assistant (if you
-connect it) and raw.githubusercontent.com (only to download a wallpaper set you choose, checked against its
+With Vetro TV Tuner on, a channel's HbbTV consent banner cannot be answered: the tuner's window is over it and holds
+the remote, so OK and the arrows open the tuner's lists. Lumen looks at the broadcaster's page about once a second
+while the tuner is on screen (through the DevTools port of Samsung's HbbTV app, on the TV itself): when the page has
+asked for the arrows and OK and is asking about consent, the tuner is told to hide, and to come back once the banner
+is answered. The words for consent are known in the languages of the countries that broadcast HbbTV; a banner in other
+words is left as it was. A full HbbTV app (the red button) is not covered. It can be turned off on the settings page
+(Live TV), and does nothing on a TV without the tuner.
+
+It contacts Vetro on 127.0.0.1, Samsung's HbbTV app on the TV's own port 7014 (for the consent banners above),
+Open-Meteo (if the weather comes from the internet), your Home Assistant (if you connect it) and raw.githubusercontent.com (only to download a wallpaper set you choose, checked against its
 SHA-256). The Home Assistant token stays in the Shard's settings on the TV.
 
 ## Build and preview

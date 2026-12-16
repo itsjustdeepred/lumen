@@ -20,6 +20,9 @@ test('cleanConfig keeps only known keys, each checked', () => {
         selfAppId: 'x; reboot',
         evil: true
     }, {});
+    assert.equal(c.consentKeys, true);
+    assert.equal(lumen.cleanConfig({consentKeys: false}, c).consentKeys, false);
+    assert.equal(lumen.cleanConfig({consentKeys: 'no'}, c).consentKeys, true);
     assert.equal(c.ha.url, 'http://ha.local:8123');
     assert.equal(c.ha.token, 'abc');
     assert.equal(c.weather.source, 'internet');
@@ -92,6 +95,145 @@ test('every wallpaper set names four files with a fixed SHA-256 on raw.githubuse
             assert.match(file, /^[a-z/]+\.jpg$/, name);
             assert.match(sha, /^[0-9a-f]{64}$/, name);
         }
+    }
+});
+
+test('a consent banner gets the remote, a page at rest does not', () => {
+    assert.equal(lumen.wantsRemote(31, 'In Rai abbiamo a cuore la tua privacy | Acconsento | Continua senza accettare'), true);
+    assert.equal(lumen.wantsRemote(31, 'Premi il | tasto su | per aprire'), false);          // navigation keys kept at rest
+    assert.equal(lumen.wantsRemote(15, 'Cookie'), false);                                    // colour keys only: nothing to choose
+    assert.equal(lumen.wantsRemote(-1, 'Cookie'), false);
+    assert.equal(lumen.wantsRemote(0x10, 'WIR BRAUCHEN IHRE ZUSTIMMUNG'), true);
+    assert.equal(lumen.wantsRemote(0x10, 'Αποδοχή όλων'), true);
+    assert.equal(lumen.wantsRemote(0x10, 'Wyrażam zgodę'), true);
+    assert.equal(lumen.wantsRemote(0x10, ''), false);
+});
+
+test('the tuner log says whether it is on screen and who has the keys', () => {
+    assert.deepEqual(lumen.tunerState('+1ms shown\n+2ms front: Own pid 20043 (tuner shown)\n+3ms command hide\n+4ms hidden\n' +
+        '+5ms takeover: org.tizen.tv-viewer status 2 -> 3 (tuner hidden)\n+6ms front: Other org.tizen.hbbtv (tuner hidden)\n'), {shown: false, front: 'org.tizen.hbbtv'});
+    assert.deepEqual(lumen.tunerState('+6ms front: Tv org.tizen.tv-viewer (tuner hidden)\n+7ms shown\n+9ms key 88 from event17\n'), {shown: true, front: 'Tv'});
+    assert.deepEqual(lumen.tunerState(''), {shown: null, front: null});
+});
+
+test('WebSocket frames: a masked text frame out, text frames in', () => {
+    const unmask = f => {
+        const long = (f[1] & 0x7f) === 126, n = long ? f.readUInt16BE(2) : f[1] & 0x7f, at = long ? 4 : 2;
+        assert.equal(f[0], 0x81); assert.ok(f[1] & 0x80);
+        return Buffer.from(Array.from(f.slice(at + 4, at + 4 + n), (b, i) => b ^ f[at + i % 4])).toString('utf8');
+    };
+    assert.equal(unmask(lumen.wsFrame('héllo')), 'héllo');
+    const big = 'x'.repeat(1400);
+    assert.equal(unmask(lumen.wsFrame(big)), big);
+    const server = Buffer.concat([Buffer.from([0x81, 5]), Buffer.from('hello'), Buffer.from([0x89, 0]), Buffer.from([0x81, 126, 0, 200]), Buffer.from('y'.repeat(200)), Buffer.from([0x81, 9, 0x61])]);
+    const [texts, used] = lumen.wsFrames(server);
+    assert.deepEqual(texts, ['hello', 'y'.repeat(200)]);
+    assert.equal(used, 7 + 2 + 204);                                                         // the last frame is not whole yet
+});
+
+test('the tuner steps aside for a consent banner and is called back until it stays', async () => {
+    const os = require('os'), http = require('http'), crypto = require('crypto');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-consent-'));
+    const log = path.join(tmp, 'tuner.log');
+    fs.writeFileSync(log, '+1ms shown\n+2ms front: Own pid 1 (tuner shown)\n');
+    // a stand-in for the HbbTV app's DevTools port: one page, which answers Runtime.evaluate with what the test sets
+    let page = {k: 31, t: 'Premi il | tasto su | per aprire'};
+    const server = http.createServer((req, res) => res.end(JSON.stringify([{type: 'page', id: 'ABC123', url: 'https://example.test/'}])));
+    server.on('upgrade', (req, sock) => {
+        const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+        sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+        sock.on('error', () => {});
+        sock.on('data', f => {
+            const long = (f[1] & 0x7f) === 126, n = long ? f.readUInt16BE(2) : f[1] & 0x7f, at = long ? 4 : 2;
+            const msg = JSON.parse(Buffer.from(Array.from(f.slice(at + 4, at + 4 + n), (b, i) => b ^ f[at + i % 4])).toString('utf8'));
+            const out = Buffer.from(JSON.stringify({id: msg.id, result: {result: {type: 'string', value: JSON.stringify(page)}}}));
+            sock.write(Buffer.concat([Buffer.from([0x81, 126, out.length >> 8, out.length & 0xff]), out]));
+        });
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    Object.assign(process.env, {LUMEN_HBBTV_PORT: String(server.address().port), LUMEN_TUNER_LOG: log, LUMEN_TUNER_CTL: path.join(tmp, 'ctl'), LUMEN_SHARE: tmp});
+    const file = path.join(dir, 'index.js');
+    delete require.cache[require.resolve(file)];
+    const told = [];
+    let refuse = 1;                                    // the tuner undoes the first "show", as Vetro 0.7.4 may
+    const shard = require(file)({
+        config: {get: () => ({port: 18131}), set: () => {}},
+        execute: cmd => {
+            const word = /^echo (\w+) > /.exec(cmd)[1];
+            told.push(word);
+            if (word === 'hide') fs.appendFileSync(log, '+3ms hidden\n+4ms front: Other org.tizen.hbbtv (tuner hidden)\n');
+            else if (refuse-- > 0) fs.appendFileSync(log, '+5ms shown\n+6ms takeover: org.tizen.tv-viewer status 3, another app has the keys, hiding the tuner\n+7ms hidden\n');
+            else fs.appendFileSync(log, '+8ms shown\n+9ms front: Own pid 1 (tuner shown)\n');
+            return Promise.resolve({stdout: ''});
+        }
+    });
+    const until = async (what, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (what()) return true; await new Promise(r => setTimeout(r, 100)); } return what(); };
+    shard.start();
+    try {
+        await new Promise(r => setTimeout(r, 3000));
+        assert.deepEqual(told, [], 'a page at rest leaves the tuner alone');
+        page = {k: 31, t: 'We care about your privacy | Accept | Continue without accepting'};
+        assert.ok(await until(() => told.length === 1, 4000));
+        assert.deepEqual(told, ['hide']);
+        assert.equal(shard.status().consent.steppedAside, true);
+        await new Promise(r => setTimeout(r, 2600));
+        assert.deepEqual(told, ['hide'], 'nothing more while the banner asks');
+        page = {k: 31, t: ''};
+        assert.ok(await until(() => shard.status().consent.steppedAside === false, 8000));
+        assert.deepEqual(told, ['hide', 'show', 'show']);
+    } finally {
+        shard.stop(); server.close();
+        for (const k of ['LUMEN_HBBTV_PORT', 'LUMEN_TUNER_LOG', 'LUMEN_TUNER_CTL', 'LUMEN_SHARE']) delete process.env[k];
+        fs.rmSync(tmp, {recursive: true, force: true});
+    }
+});
+
+test('the app row stays right when Vetro answers with its old list instead of the installed apps', async () => {
+    const os = require('os'), http = require('http');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lumen-apps-'));
+    const app = (appId, name) => ({appId, name, packageId: appId.split('.')[0], show: true, disabled: false, system: false, removable: true});
+    const old = (appId, name) => ({appId, name, packageId: appId.split('.')[0], show: true});
+    fs.writeFileSync(path.join(tmp, 'vetro-dock-apps.tsv'), 'video\tVideo\tVideoApp01.Video\ngone\tGone\tGoneApp001.Gone\n');
+    fs.writeFileSync(path.join(tmp, 'vetro-dock-allapps.tsv'), 'video\tVideo\tVideoApp01.Video\ngone\tGone\tGoneApp001.Gone\n');
+    const live = {source: 'package registry + public probe', apps: [app('VideoApp01.Video', 'Video'), app('NewApp0001.New', 'New')]};
+    const stale = {source: 'public probe', registryError: 'agent not connected', apps: [old('VideoApp01.Video', 'Video'), old('GoneApp001.Gone', 'Gone')]};
+    let status = 200, answer = live;
+    const vetro = http.createServer((req, res) => { res.statusCode = req.url === '/apps' ? status : 404; res.end(JSON.stringify(req.url === '/apps' ? answer : {})); });
+    await new Promise(r => vetro.listen(0, '127.0.0.1', r));
+    process.env.LUMEN_SHARE = tmp;
+    const file = path.join(dir, 'index.js'), PORT = 18132, now = Date.now;
+    const start = async () => {
+        delete require.cache[require.resolve(file)];
+        const shard = require(file)({
+            config: {get: () => ({port: PORT, bind: '127.0.0.1', vetroPort: vetro.address().port, consentKeys: false, weather: {source: 'off'}, rows: {apps: true, inputs: false}, added: ['app-NewApp0001.New']}), set: () => {}},
+            execute: () => Promise.resolve({exit_code: 0, stdout: ''})
+        });
+        shard.start();
+        await new Promise(r => setTimeout(r, 200));
+        return shard;
+    };
+    const get = url => new Promise((ok, no) => http.get({host: '127.0.0.1', port: PORT, path: url, agent: false}, res => { let b = ''; res.on('data', c => b += c); res.on('end', () => ok(JSON.parse(b))); }).on('error', no));
+    const row = async () => { const d = await get('/api/state'); return {apps: d.apps.filter(a => !a.special).map(a => a.label), partial: d.partial}; };
+    const good = {apps: ['Video', 'New'], partial: false}, kept = {apps: ['Video', 'New'], partial: true};
+    let shard = await start(), ahead = 0;
+    Date.now = () => now() + ahead;
+    try {
+        assert.deepEqual(await row(), good);
+        for (const [s, a] of [[200, stale], [500, {error: 'busy'}], [200, {apps: stale.apps}], [200, {apps: []}]]) {
+            status = s; answer = a; ahead += 31000;     // past the half minute an answer is kept
+            assert.deepEqual(await row(), kept, JSON.stringify(a));
+            const all = (await get('/api/allapps')).apps.map(x => x.label);
+            assert.ok(all.includes('New') && !all.includes('Gone'), all.join());
+        }
+        // the TV switched off and on: only what is on disk, and Vetro still on its old list
+        shard.stop(); status = 200; answer = stale; shard = await start();
+        assert.deepEqual(await row(), kept);
+        // Vetro reads the registry again: the app installed or removed meanwhile follows
+        answer = {source: live.source, apps: [live.apps[1]]};
+        assert.deepEqual(await row(), {apps: ['New'], partial: false});
+    } finally {
+        Date.now = now; shard.stop(); vetro.close(); delete process.env.LUMEN_SHARE;
+        fs.rmSync(tmp, {recursive: true, force: true});
     }
 });
 

@@ -12,6 +12,10 @@ the Home key is pressed (Vetro → Launcher → Custom launcher). Setup is descr
 ## What it talks to
 
 - Vetro on 127.0.0.1: the app row from the launcher's lists, app icons, the list of inputs, and switching input.
+- Samsung's HbbTV app on the TV's own port 7014 (its DevTools port), only while Vetro TV Tuner is on screen and with
+  "Consent banners get the remote" on: one `Runtime.evaluate` about once a second that reads the broadcaster's page's
+  key set and the words it shows, to tell whether a consent banner is waiting for an answer. Nothing read there is
+  kept or sent anywhere. The tuner's own log (`/home/owner/vetro-tuner.log`) is read for whether it is on screen.
 - api.open-meteo.com and geocoding-api.open-meteo.com, only with the weather set to "From the internet": the
   current weather for the place you chose, every 15 minutes, and the place search on the settings page.
 - Your Home Assistant, only if you connect it: the entities you put on the Home, and the services of the cards
@@ -37,6 +41,8 @@ package's process on 127.0.0.1 but does let it reach the TV's LAN address. A req
 - `app_launcher -s <appId>`: opens the app you picked on the Home (after `app_launcher -k <appId>` when Vetro's launcher
   list says that app must be closed first).
 - `app_launcher -s org.tizen.tv-viewer`: shows the picture after you pick an input, as Samsung's Home does.
+- `echo hide > /tmp/vetro-tuner.ctl` and `echo show > /tmp/vetro-tuner.ctl`: Vetro TV Tuner's control pipe, to move
+  the tuner aside while a consent banner asks and to call it back (`show` is repeated until the tuner stays).
 - `/usr/bin/dotnet …/lumen/bin/lumen-audio.dll state|set <n>|bt <address>`: the Audio tile, as root. A 9 KB .NET
   helper that reads and sets Samsung's speaker selection (`sound_manager_get/set_speaker_selection`), lists the paired
   Bluetooth devices (`bt_adapter_foreach_bonded_device`), connects one (`bt_audio_connect`) and reads one TV capability
@@ -64,7 +70,7 @@ The Shard does nothing without its TV app, which the Home key opens. It is not i
 [`wgt/`](https://github.com/itsjustdeepred/lumen/tree/main/wgt) of the project and published on its
 [releases](https://github.com/itsjustdeepred/lumen/releases) as `Lumen.wgt` (unsigned: the installer signs it).
 
-- The release that goes with this Shard version: `Lumen.wgt` 0.7.0, SHA-256 `16171564462c9b02facf996455edd537ea6b26a9565ec11aabd8fa8ee2256c44`.
+- The release that goes with this Shard version: `Lumen.wgt` 0.8.0, SHA-256 `a50bd87788d9ab64c9163a4fd14b6301cde2649fcd8a4e76e86246f110539bb0`.
 - Package `LumenTV001`, app id `LumenTV001.Lumen`.
 - Privileges in its `config.xml`: `http://tizen.org/privilege/internet` (to open the Home page) and
   `http://tizen.org/privilege/tv.inputdevice` (to receive CH +/−, used by the Home Assistant cards).

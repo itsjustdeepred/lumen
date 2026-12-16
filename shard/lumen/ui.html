@@ -211,6 +211,11 @@ summary{cursor:pointer;color:var(--muted)}
 </section>
 
 <section>
+  <h2>Live TV</h2>
+  <label class="tg"><input type="checkbox" id="consentKeys"><span class="sw"></span><span><b>Consent banners get the remote</b><small>With Vetro TV Tuner on, a channel's HbbTV consent banner cannot be answered: the tuner holds the remote. With this on, the tuner steps aside while a banner asks and comes back once it is answered.</small></span></label>
+</section>
+
+<section>
   <h2>Apps in the row</h2>
   <p class="sub" id="appsSub">Click an app to hide it, or to show it again.</p>
   <div class="apps" id="apps"></div>
@@ -295,7 +300,7 @@ var saveT = null;
 function body() {
   return {
     weather: C.weather, info: C.info.filter(function (l) { return l.entity; }), cards: C.cards.filter(function (c) { return c.entity; }),
-    rows: C.rows, labels: C.labels, style: C.style, liveTile: C.liveTile, audioTile: C.audioTile, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
+    rows: C.rows, labels: C.labels, style: C.style, liveTile: C.liveTile, audioTile: C.audioTile, consentKeys: C.consentKeys, inputs: C.inputs, hidden: C.hidden, selfAppId: C.selfAppId,
     wallpaper: { set: C.wallpaper.set, drift: C.wallpaper.drift, crossfade: C.wallpaper.crossfade }, darkening: C.darkening, idleMinutes: C.idleMinutes
   };
 }
@@ -451,11 +456,11 @@ $('lines').addEventListener('input', function (e) {
 // ---------- rows and cards ----------
 function renderRows() {
   $('style').value = C.style || 'glass';
-  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('audioTile').checked = C.audioTile !== false; $('rInputs').checked = C.rows.inputs;
+  $('rApps').checked = C.rows.apps; $('labels').checked = C.labels; $('liveTile').checked = C.liveTile !== false; $('audioTile').checked = C.audioTile !== false; $('consentKeys').checked = C.consentKeys !== false; $('rInputs').checked = C.rows.inputs;
   $('connOnly').checked = C.inputs.connectedOnly; $('showTv').checked = !C.inputs.hideTv; $('rHa').checked = C.rows.ha;
   $('cardsBox').hidden = !C.rows.ha;
 }
-[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['audioTile', function (v) { C.audioTile = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
+[['rApps', function (v) { C.rows.apps = v; }], ['labels', function (v) { C.labels = v; }], ['liveTile', function (v) { C.liveTile = v; }], ['audioTile', function (v) { C.audioTile = v; }], ['consentKeys', function (v) { C.consentKeys = v; }], ['rInputs', function (v) { C.rows.inputs = v; }],
  ['connOnly', function (v) { C.inputs.connectedOnly = v; }], ['showTv', function (v) { C.inputs.hideTv = !v; }], ['rHa', function (v) { C.rows.ha = v; }],
  ['fade', function (v) { C.wallpaper.crossfade = v; }], ['drift', function (v) { C.wallpaper.drift = v; }]].forEach(function (x) {
   $(x[0]).onchange = function () { x[1](this.checked); renderRows(); save(); };
