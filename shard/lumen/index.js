@@ -251,7 +251,8 @@ function request(url, opts) {
         var body = opts.body === undefined ? null : (Buffer.isBuffer(opts.body) ? opts.body : buf(typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)));
         var headers = opts.headers || {};
         if (body) { headers['content-length'] = body.length; if (!headers['content-type']) headers['content-type'] = 'application/json'; }
-        var req = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: opts.method || 'GET', headers: headers }, function (res) {
+        var req = mod.request({ protocol: u.protocol, hostname: u.hostname, port: u.port, path: u.path, method: opts.method || 'GET', headers: headers,
+            timeout: opts.timeout || 6000 }, function (res) {       // here too: setTimeout below starts only once connected (Node 8 and later)
             var chunks = [], size = 0;
             res.on('data', function (c) { size += c.length; if (size <= (opts.max || 4194304)) chunks.push(c); });
             res.on('end', function () { resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }); });
