@@ -1067,6 +1067,9 @@ module.exports = function (ctx) {
         }
         // The page is opened by the TV app only; a browser page elsewhere has no business here.
         if (!originAllowed(req.headers.origin)) return json(res, { error: 'origin' }, 403);
+        // A site open in the TV's browser can have the origin 'null' too (a sandboxed frame): changes must come as JSON, which a
+        // browser sends to another origin only after asking, and that question (OPTIONS) is answered 404 below.
+        if (req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) return json(res, { error: 'content type' }, 415);
         if (req.method === 'GET' && (url === '/' || url === '/index.html')) return fs.readFile(file('home.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); });
         if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
         if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });

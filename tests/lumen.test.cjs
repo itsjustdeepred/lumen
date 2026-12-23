@@ -327,6 +327,23 @@ test('a wallpaper set chosen while another downloads is downloaded too', async (
     } finally { s.stop(); pics.close(); }
 });
 
+test('a change must be sent as JSON, which another site cannot do without asking first', async () => {
+    const ran = [], s = await startShard({}, {}, cmd => { ran.push(cmd); return Promise.resolve({stdout: ''}); });
+    fs.writeFileSync(path.join(s.tmp, 'vetro-dock-apps.tsv'), 'video\tVideo\tVideoApp01.Video\n');
+    try {
+        // what a form in a sandboxed frame sends: the origin "null" and no JSON type
+        for (const type of ['text/plain', 'application/x-www-form-urlencoded', undefined]) {
+            const headers = Object.assign({origin: 'null'}, type && {'content-type': type});
+            assert.equal((await s.call('POST', '/api/open', {slug: 'video'}, headers)).status, 415, String(type));
+            assert.equal((await s.call('POST', '/api/uninstall', {slug: 'video'}, headers)).status, 415, String(type));
+        }
+        assert.equal((await s.call('OPTIONS', '/api/open', undefined, {origin: 'null'})).status, 404);
+        assert.deepEqual(ran, []);
+        assert.equal((await s.call('POST', '/api/open', {slug: 'video'})).status, 200);
+        assert.deepEqual(ran, ['app_launcher -s VideoApp01.Video']);
+    } finally { s.stop(); }
+});
+
 const helperScript = path.join(__dirname, '../scripts/build-lumen-helper.cjs');
 if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its declared hash and its runtimeconfig', () => {
     const {verifyHelper} = require(helperScript);
