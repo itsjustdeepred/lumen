@@ -237,6 +237,34 @@ test('the app row stays right when Vetro answers with its old list instead of th
     }
 });
 
+// A Shard with its own port and made-up neighbours; what the tests below share.
+function startShard(config, env = {}, execute = () => Promise.resolve({exit_code: 0, stdout: ''})) {
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lumen-shard-')), file = path.join(dir, 'index.js');
+    Object.assign(env, {LUMEN_SHARE: tmp});
+    Object.assign(process.env, env);
+    delete require.cache[require.resolve(file)];
+    const mod = require(file), PORT = 18133;
+    let cfg = Object.assign({port: PORT, consentKeys: false, weather: {source: 'off'}}, config);
+    const shard = mod({config: {get: () => cfg, set: c => { cfg = c; }}, execute});
+    shard.start();
+    const call = (method, url, body, headers = {'content-type': 'application/json'}) => new Promise((ok, no) => {
+        const req = require('http').request({host: '127.0.0.1', port: PORT, path: url, method, headers, agent: false}, res => {
+            let b = ''; res.on('data', c => b += c); res.on('end', () => ok({status: res.statusCode, body: b ? JSON.parse(b) : null}));
+        });
+        req.on('error', no); req.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
+    });
+    const stop = () => { shard.stop(); for (const k of Object.keys(env)) delete process.env[k]; fs.rmSync(tmp, {recursive: true, force: true}); };
+    return new Promise(r => setTimeout(() => r({mod, shard, call, stop, tmp, config: () => cfg}), 150));
+}
+
+test('a body that is JSON but not an object is an empty request, not a crash', async () => {
+    const s = await startShard({});
+    try {
+        for (const body of ['null', '5', '"x"']) assert.equal((await s.call('POST', '/api/open', body)).status, 409, body);
+        assert.equal((await s.call('POST', '/api/ha/act', 'null')).status, 409);
+    } finally { s.stop(); }
+});
+
 const helperScript = path.join(__dirname, '../scripts/build-lumen-helper.cjs');
 if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its declared hash and its runtimeconfig', () => {
     const {verifyHelper} = require(helperScript);

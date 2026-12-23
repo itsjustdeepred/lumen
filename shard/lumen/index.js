@@ -237,7 +237,7 @@ function readJson(req, max, cb) {
         if (e) return cb(e);
         var p;
         try { p = JSON.parse(buf.toString('utf8') || '{}'); } catch (x) { return cb(new Error('Invalid JSON')); }
-        cb(null, p);
+        cb(null, p && typeof p === 'object' ? p : {});      // "null" is JSON too
     });
 }
 
