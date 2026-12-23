@@ -18,8 +18,15 @@
     ['ChannelUp', 'ChannelDown'].forEach(function (k) { tizen.tvinputdevice.registerKey(k); });
   } catch (e) { /* not on a TV */ }
   function go() { if (!done) { done = true; try { localStorage.setItem('lumenHost', hosts[hostIdx]); } catch (e) { /* no storage */ } location.replace(BASE + '/?t=' + Date.now()); } }
+  // The TV may have had no address when first asked (just switched on, Wi-Fi still joining), or have another one by now.
+  function askAgain() {
+    ['ETHERNET_NETWORK', 'WIFI_NETWORK'].forEach(function (prop) {
+      try { tizen.systeminfo.getPropertyValue(prop, function (n) { addHost(n && n.ipAddress); }, function () {}); } catch (e) { /* not on a TV */ }
+    });
+  }
   function retry() {
     hostIdx = (hostIdx + 1) % hosts.length;
+    if (hostIdx === 0) askAgain();
     if (Date.now() - started > 25000) document.getElementById('status').textContent = 'Lumen is not answering yet. In Vetro, under Shards, check that the Lumen Shard is on.';
     setTimeout(probe, 700);
   }
