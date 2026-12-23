@@ -288,6 +288,23 @@ test('a card read while it is being switched does not come back as it was', asyn
     } finally { s.stop(); ha.server.close(); }
 });
 
+test('with the internet down, switching a card does not wait for the weather each time', async () => {
+    const http = require('http'), ha = await lampHa(0);
+    let asked = 0;
+    const meteo = http.createServer((req, res) => { asked++; res.statusCode = 503; res.end('{}'); });
+    await new Promise(r => meteo.listen(0, '127.0.0.1', r));
+    const s = await startShard(Object.assign({}, ha.config, {weather: {source: 'internet', city: 'X', lat: 1, lon: 2, unit: 'c'}}), {LUMEN_METEO: 'http://127.0.0.1:' + meteo.address().port});
+    try {
+        assert.equal((await s.call('GET', '/api/ha')).body.weather, null);
+        await s.call('POST', '/api/ha/act', {entity: 'light.lamp', op: 'toggle'});
+        await s.call('POST', '/api/ha/act', {entity: 'light.lamp', op: 'toggle'});
+        assert.equal(asked, 1);
+        await s.call('POST', '/api/settings', {weather: {unit: 'f'}});                         // a change of settings asks again at once
+        await s.call('GET', '/api/ha');
+        assert.equal(asked, 2);
+    } finally { s.stop(); ha.server.close(); meteo.close(); }
+});
+
 const helperScript = path.join(__dirname, '../scripts/build-lumen-helper.cjs');
 if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its declared hash and its runtimeconfig', () => {
     const {verifyHelper} = require(helperScript);

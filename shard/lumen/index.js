@@ -670,7 +670,7 @@ module.exports = function (ctx) {
         if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
         var setWas = cfg.wallpaper.set;
         save(cleanConfig(q, cfg));
-        haForget(); wxCache = null;
+        haForget(); wxCache = null; wxFailed = 0;
         var name = cfg.wallpaper.set, missing = WALL_SETS[name] && SLOTS.some(function (sl) { return !fs.existsSync(path.join(WALLS, name + '-' + sl + '.jpg')); });
         if (name !== setWas && missing) return downloadSet(name).then(tvSettings);
         return Promise.resolve(tvSettings());
@@ -911,13 +911,15 @@ module.exports = function (ctx) {
         if (code >= 95) return code === 95 ? 'lightning' : 'lightning-rainy';
         return 'cloudy';
     }
-    var wxCache = null, wxAt = 0, wxKey = '', wxPending = null;
+    var wxCache = null, wxAt = 0, wxKey = '', wxPending = null, wxFailed = 0;
     function netWeather() {
         var w = cfg.weather;
         if (w.lat === null || w.lon === null) return Promise.resolve(null);
         var key = w.lat + ',' + w.lon + ',' + w.unit;
         if (wxCache && wxKey === key && Date.now() - wxAt < 900000) return Promise.resolve(wxCache);
         if (wxPending) return wxPending;
+        // with the internet down each try can take ten seconds, and the cards wait for it: not again before the page's next poll
+        if (Date.now() - wxFailed < 25000) return Promise.resolve(wxKey === key ? wxCache : null);
         var url = METEO + '/v1/forecast?latitude=' + w.lat + '&longitude=' + w.lon +
             '&current=temperature_2m,weather_code,is_day&timezone=auto' + (w.unit === 'f' ? '&temperature_unit=fahrenheit' : '');
         wxPending = always(request(url, { timeout: 10000, max: 65536 }).then(function (r) {
@@ -926,7 +928,7 @@ module.exports = function (ctx) {
             wxCache = { condition: wmo(cur.weather_code, cur.is_day === 1), temp: cur.temperature_2m, unit: w.unit === 'f' ? '°F' : '°C', city: w.city, credit: 'Open-Meteo' };
             wxAt = Date.now(); wxKey = key;
             return wxCache;
-        }).catch(function () { return wxKey === key ? wxCache : null; }), function () { wxPending = null; });
+        }).catch(function () { wxFailed = Date.now(); return wxKey === key ? wxCache : null; }), function () { wxPending = null; });
         return wxPending;
     }
     function geocode(q, lang) {
@@ -1263,7 +1265,7 @@ module.exports = function (ctx) {
                     if (e) return json(res, { ok: false, error: e.message }, 400);
                     var portWas = cfg.port;
                     try { save(cleanConfig(p, cfg)); } catch (x) { return json(res, { ok: false, error: x.message }, 500); }
-                    haForget(); wxCache = null;
+                    haForget(); wxCache = null; wxFailed = 0;
                     if (cfg.port !== portWas) { stopServer(); startServer(); }
                     if (!!cfg.consentKeys !== !!consent.timer) startConsent();
                     json(res, { ok: true, config: publicConfig() });
