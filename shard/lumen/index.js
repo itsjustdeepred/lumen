@@ -350,7 +350,7 @@ function wsFrames(b) {
 }
 
 module.exports = function (ctx) {
-    var server = null, listening = false, lastError = null, lastPing = null, recent = [], haCache = null, haAt = 0, haPending = null, wallJob = null;
+    var server = null, listening = false, lastError = null, lastPing = null, recent = [], haCache = null, haAt = 0, haPending = null, wallJobs = {};
     var cfg = merge(DEFAULTS, safeConfig());
 
     function safeConfig() {
@@ -1013,9 +1013,9 @@ module.exports = function (ctx) {
     function downloadSet(name) {
         var set = WALL_SETS[name];
         if (!set) return Promise.reject(new Error('Unknown set'));
-        if (wallJob) return wallJob;
+        if (wallJobs[name]) return wallJobs[name];      // one at a time for each set: another may be chosen while one downloads
         mkdirs(WALLS);
-        wallJob = SLOTS.reduce(function (p, slot) {
+        var job = SLOTS.reduce(function (p, slot) {
             return p.then(function () {
                 var rel = set.files[slot][0], want = set.files[slot][1];
                 return request(set.base + rel, { timeout: 30000, max: 8388608 }).then(function (img) {
@@ -1025,8 +1025,7 @@ module.exports = function (ctx) {
                 });
             });
         }, Promise.resolve()).then(function () { return { ok: true }; });
-        wallJob = always(wallJob, function () { wallJob = null; });
-        return wallJob;
+        return (wallJobs[name] = always(job, function () { delete wallJobs[name]; }));
     }
     function saveUpload(slot, b64) {
         if (SLOTS.indexOf(slot) < 0) throw new Error('Unknown slot');

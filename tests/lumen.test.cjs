@@ -305,6 +305,28 @@ test('with the internet down, switching a card does not wait for the weather eac
     } finally { s.stop(); ha.server.close(); meteo.close(); }
 });
 
+test('a wallpaper set chosen while another downloads is downloaded too', async () => {
+    const http = require('http'), crypto = require('crypto');
+    const pics = http.createServer((req, res) => setTimeout(() => res.end('picture ' + req.url), 60));
+    await new Promise(r => pics.listen(0, '127.0.0.1', r));
+    const s = await startShard({wallpaper: {set: 'none'}});
+    for (const name of ['landscape', 'abstract']) {
+        const set = s.mod.WALL_SETS[name];
+        set.base = 'http://127.0.0.1:' + pics.address().port + '/' + name + '/';
+        for (const slot of Object.keys(set.files)) set.files[slot] = [slot + '.jpg', crypto.createHash('sha256').update('picture /' + name + '/' + slot + '.jpg').digest('hex')];
+    }
+    try {
+        const first = s.call('POST', '/api/settings', {wallpaper: {set: 'landscape'}});
+        await new Promise(r => setTimeout(r, 30));
+        const second = s.call('POST', '/api/settings', {wallpaper: {set: 'abstract'}});
+        assert.equal((await first).status, 200);
+        assert.equal((await second).body.wallpaper.set, 'abstract');
+        const kept = fs.readdirSync(path.join(s.tmp, 'lumen', 'walls'));
+        assert.equal(kept.filter(f => f.startsWith('landscape-')).length, 4);
+        assert.equal(kept.filter(f => f.startsWith('abstract-')).length, 4);
+    } finally { s.stop(); pics.close(); }
+});
+
 const helperScript = path.join(__dirname, '../scripts/build-lumen-helper.cjs');
 if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its declared hash and its runtimeconfig', () => {
     const {verifyHelper} = require(helperScript);
