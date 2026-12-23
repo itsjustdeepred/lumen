@@ -265,6 +265,29 @@ test('a body that is JSON but not an object is an empty request, not a crash', a
     } finally { s.stop(); }
 });
 
+// a made-up Home Assistant with one lamp; toggling it takes `slow` ms, as some lamps do
+async function lampHa(slow) {
+    const http = require('http'), ha = {on: false};
+    ha.server = http.createServer((req, res) => {
+        if (req.url.startsWith('/api/services/')) return setTimeout(() => { ha.on = !ha.on; res.end('[]'); }, slow);
+        res.end(JSON.stringify({entity_id: 'light.lamp', state: ha.on ? 'on' : 'off', attributes: {friendly_name: 'Lamp', supported_color_modes: ['onoff']}}));
+    });
+    await new Promise(r => ha.server.listen(0, '127.0.0.1', r));
+    ha.config = {ha: {url: 'http://127.0.0.1:' + ha.server.address().port, token: 't'}, cards: [{entity: 'light.lamp', name: ''}], rows: {apps: false, inputs: false, ha: true}};
+    return ha;
+}
+
+test('a card read while it is being switched does not come back as it was', async () => {
+    const ha = await lampHa(400), s = await startShard(ha.config);
+    try {
+        const act = s.call('POST', '/api/ha/act', {entity: 'light.lamp', op: 'toggle'});
+        await new Promise(r => setTimeout(r, 150));
+        assert.equal((await s.call('GET', '/api/ha')).body.cards[0].on, false);              // the page's own poll, meanwhile
+        assert.equal((await act).body.cards[0].on, true);
+        assert.equal((await s.call('GET', '/api/ha')).body.cards[0].on, true);
+    } finally { s.stop(); ha.server.close(); }
+});
+
 const helperScript = path.join(__dirname, '../scripts/build-lumen-helper.cjs');
 if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its declared hash and its runtimeconfig', () => {
     const {verifyHelper} = require(helperScript);

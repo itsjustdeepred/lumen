@@ -670,7 +670,7 @@ module.exports = function (ctx) {
         if (p.inputs) q.inputs = { connectedOnly: p.inputs.connectedOnly };
         var setWas = cfg.wallpaper.set;
         save(cleanConfig(q, cfg));
-        haCache = null; wxCache = null;
+        haForget(); wxCache = null;
         var name = cfg.wallpaper.set, missing = WALL_SETS[name] && SLOTS.some(function (sl) { return !fs.existsSync(path.join(WALLS, name + '-' + sl + '.jpg')); });
         if (name !== setWas && missing) return downloadSet(name).then(tvSettings);
         return Promise.resolve(tvSettings());
@@ -939,16 +939,18 @@ module.exports = function (ctx) {
         });
     }
 
+    // What was read, or is being read now, is no longer how things are: the next haState asks again.
+    function haForget() { haCache = null; haPending = null; }
     function haState() {
         if (haCache && Date.now() - haAt < 8000) return Promise.resolve(haCache);
         if (haPending) return haPending;
-        var ids = [];
+        var ids = [], mine;
         if (cfg.weather.source === 'ha' && cfg.weather.entity) ids.push(cfg.weather.entity);
         cfg.info.forEach(function (l) { ids.push(l.entity); });
         cfg.cards.forEach(function (c) { ids.push(c.entity); });
         var unique = ids.filter(function (x, i) { return ids.indexOf(x) === i; }), map = {};
         var net = cfg.weather.source === 'internet' ? netWeather() : Promise.resolve(null);
-        haPending = Promise.all(unique.map(function (id) { return haGet(id).then(function (s) { map[id] = s; }); }).concat([net])).then(function (all) {
+        mine = haPending = always(Promise.all(unique.map(function (id) { return haGet(id).then(function (s) { map[id] = s; }); }).concat([net])).then(function (all) {
             var w = cfg.weather.source === 'ha' && cfg.weather.entity ? map[cfg.weather.entity] : null, wa = w && w.attributes || {};
             var out = {
                 configured: !!cfg.ha.token,
@@ -957,20 +959,18 @@ module.exports = function (ctx) {
                 info: cfg.info.map(function (l) { return { icon: l.icon, label: l.label || (map[l.entity] && map[l.entity].attributes.friendly_name) || l.entity, value: valueOf(map[l.entity], l) }; }),
                 cards: cfg.cards.map(function (c) { return card(c, map[c.entity]); })
             };
-            haCache = out; haAt = Date.now();
+            if (haPending === mine) { haCache = out; haAt = Date.now(); }      // a card changed meanwhile: not kept
             return out;
-        });
-        haPending = always(haPending, function () { haPending = null; });
-        return haPending;
+        }), function () { if (haPending === mine) haPending = null; });
+        return mine;
     }
 
     function haAct(entity, op) {
         var def = cfg.cards.filter(function (c) { return c.entity === entity; })[0];
         if (!def) return Promise.reject(new Error('Not a card on Home'));
-        return haGet(entity).then(function (st) {
+        return always(haGet(entity).then(function (st) {
             if (!st) throw new Error('Entity unavailable');
             var c = card(def, st), d = c.domain, a = st.attributes || {}, data = { entity_id: entity };
-            haCache = null;
             if (op === 'toggle') {
                 if (!c.choosable) throw new Error('Nothing to switch');
                 if (d === 'scene' || d === 'script') return haCall(d, 'turn_on', data);
@@ -990,7 +990,7 @@ module.exports = function (ctx) {
             }
             if (d === 'fan') { data.percentage_step = 10; return haCall('fan', up ? 'increase_speed' : 'decrease_speed', data); }
             throw new Error('Cannot adjust this one');
-        });
+        }), haForget);
     }
 
     // --- wallpapers ---
@@ -1072,7 +1072,7 @@ module.exports = function (ctx) {
         if (req.method === 'GET' && url === '/api/state') return pageState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
         if (req.method === 'GET' && url === '/api/allapps') return allAppsForPage().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
         var lm = /[?&]lang=([A-Za-z-]{2,10})/.exec(req.url);
-        if (lm) { var was = W; setLang(lm[1]); if (W !== was) haCache = null; }
+        if (lm) { var was = W; setLang(lm[1]); if (W !== was) haForget(); }
         if (req.method === 'GET' && url === '/api/ha') return haState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
         if (req.method === 'GET' && (m = /^\/api\/icon\/([A-Za-z0-9_.-]{1,64})$/.exec(url))) return iconFor(m[1], res);
         if (req.method === 'GET' && (m = /^\/wall\/(morning|afternoon|evening|night)$/.exec(url))) {
@@ -1263,7 +1263,7 @@ module.exports = function (ctx) {
                     if (e) return json(res, { ok: false, error: e.message }, 400);
                     var portWas = cfg.port;
                     try { save(cleanConfig(p, cfg)); } catch (x) { return json(res, { ok: false, error: x.message }, 500); }
-                    haCache = null; wxCache = null;
+                    haForget(); wxCache = null;
                     if (cfg.port !== portWas) { stopServer(); startServer(); }
                     if (!!cfg.consentKeys !== !!consent.timer) startConsent();
                     json(res, { ok: true, config: publicConfig() });
@@ -1311,7 +1311,7 @@ module.exports = function (ctx) {
                 return true;
             }
             if (sub === 'weather' && req.method === 'GET') {
-                setLang('en'); haCache = null;
+                setLang('en'); haForget();
                 haState().then(function (d) { json(res, { weather: d.weather }); }, function (x) { json(res, { weather: null, error: x.message }); });
                 return true;
             }
