@@ -319,6 +319,7 @@ function buildRows() {
     S.rows = rows;
     S.focus.row = Math.max(0, !restyled && rows.indexOf(was) >= 0 ? rows.indexOf(was) : rows.indexOf('apps'));
     renderCards();
+    paintFocus();       // renderCards does it only when there are cards
     return;
   }
   if (st.rows.apps && st.apps.length) {
