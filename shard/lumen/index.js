@@ -791,7 +791,7 @@ module.exports = function (ctx) {
                 });
                 if (!best) return null;
                 return exec('base64 ' + shq(best.path), 10000).then(function (r2) {
-                    var img = Buffer.from(String(r2 && r2.stdout || '').replace(/\s+/g, ''), 'base64');
+                    var img = buf(String(r2 && r2.stdout || '').replace(/\s+/g, ''), 'base64');
                     if (!pngSize(img.slice(0, 24).toString('hex'))) return null;
                     try { mkdirs(ICONS_DIR); fs.writeFileSync(cached, img); } catch (x) { /* kept in memory only */ }
                     return img;
@@ -1155,6 +1155,7 @@ module.exports = function (ctx) {
                 if (e) return done(null);                      // no tuner on this TV, or not started yet
                 fs.fstat(fd, function (e2, st) {
                     var size = e2 ? 0 : st.size, n = Math.min(size, 6000), b = buf(new Array(n + 1).join(' '));
+                    if (!n) { fs.close(fd, function () {}); return done(tunerState('')); }      // just created: Node 4.4 throws on a read of nothing
                     fs.read(fd, b, 0, n, size - n, function () { fs.close(fd, function () {}); done(tunerState(b.toString('utf8'))); });
                 });
             });
@@ -1195,9 +1196,9 @@ module.exports = function (ctx) {
                 got = Buffer.concat([got, d]);
                 if (got.length > 262144) return end(new Error('too much'));
                 if (!up) {
-                    var at = got.toString('latin1').indexOf('\r\n\r\n');
+                    var at = got.toString('binary').indexOf('\r\n\r\n');      // Node 4.4 does not know the name latin1
                     if (at < 0) return;
-                    if (!/^HTTP\/1\.1 101/.test(got.slice(0, at).toString('latin1'))) return end(new Error('no DevTools socket'));
+                    if (!/^HTTP\/1\.1 101/.test(got.slice(0, at).toString('binary'))) return end(new Error('no DevTools socket'));
                     up = true; got = got.slice(at + 4);
                     s.write(wsFrame(JSON.stringify({ id: my, method: 'Runtime.evaluate', params: { expression: CONSENT_EXPR, returnByValue: true } })));
                 }
