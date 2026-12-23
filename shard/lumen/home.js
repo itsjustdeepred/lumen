@@ -778,6 +778,7 @@ document.addEventListener('keydown', function (e) {
   if (S.adjusting) {
     if (k === K.RIGHT || k === K.UP || k === K.CHUP) adjust(1);
     else if (k === K.LEFT || k === K.DOWN || k === K.CHDN) adjust(-1);
+    else if (k === K.OK && (e.repeat || okDown)) { /* still the long press that began it */ }
     else if (k === K.OK || isBack(k)) { if (k === K.OK) okLong = true; S.adjusting = false; paintFocus(); }
     e.preventDefault(); return;
   }
