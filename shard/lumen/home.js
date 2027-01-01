@@ -206,6 +206,9 @@ var CARD_ICON = { light: 'bulb', cover: 'blinds', climate: 'thermo', switch: 'po
 function $(id) { return document.getElementById(id); }
 // CSP on Tizen 9 refuses inline handlers and style attributes: widths and icon fallbacks are set from here.
 function afterRender(root) {
+  radioStatus();
+  var logos = root.querySelectorAll('.preset img');
+  for (var n = 0; n < logos.length; n++) logos[n].onerror = function () { this.style.display = 'none'; };
   var bars = root.querySelectorAll('.bar i[data-w]');
   for (var i = 0; i < bars.length; i++) bars[i].style.width = bars[i].getAttribute('data-w') + '%';
   var imgs = root.querySelectorAll('.ic img');
@@ -237,7 +240,7 @@ function tick() {
   $('clock').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
   $('date').textContent = L.date(d, L);
   wallTick(d);
-  if (!S.idle && S.state && S.state.idleMinutes > 0 && Date.now() - S.lastKey > S.state.idleMinutes * 60000) setIdle(true);
+  if (!S.idle && S.state && S.state.idleMinutes > 0 && Date.now() - S.lastKey >= S.state.idleMinutes * 60000) setIdle(true);
 }
 function renderWeather() {
   var w = S.ha && S.ha.weather;
@@ -304,13 +307,232 @@ function srcTile(i) {
   return '<div class="tile app src' + (off ? ' off' : '') + (cur ? ' cur' : '') + '" data-src="' + i.sourceType + '"><div class="ic all">' + icon(devIcon(i), ' stroke-width="1.4"') + '</div>' +
     '<div class="nm">' + esc(i.name || i.label) + '</div></div>';
 }
+// A detached player survives DOM rebuilds and the idle clock.
+var player = null, retrySlot = -1, startJob = null;
+var powerRequested = /[?&]power=on(?:&|$)/.test(window.location.search);
+if (powerRequested) {
+  try { history.replaceState(null, '', location.pathname); } catch (ignore) {}
+}
+function cancelStart() {
+  powerRequested = false;
+  clearTimeout(startJob); startJob = null;
+}
+function powerStart() {
+  if (!powerRequested || !S.state || document.hidden) return;
+  powerRequested = false;
+  var d = S.state, st = d.startup;
+  if (!st || !st.open || !st.radio || !d.radio.enabled || player) return;
+  var slot = (st.station || d.lastSlot) - 1;
+  if (slot < 0 || !d.radio.stations[slot] || !d.radio.stations[slot].url) {
+    toast('Play a station first or select a configured startup station.', 6000);
+    return;
+  }
+  startJob = setTimeout(function () {
+    startJob = null;
+    if (document.hidden || player) return;
+    var row = S.rows.indexOf('radio');
+    if (row < 0) return;
+    S.focus.row = row; S.focus.idx[row] = slot; paintFocus();
+    tune(slot);
+  }, st.delay * 1000);
+}
+function stopRadio() {
+  var old = player;
+  player = null;
+  if (old) { clearTimeout(old.timer); clearInterval(old.poll); clearInterval(old.watch); old.audio.pause(); old.audio.removeAttribute('src'); old.audio.load(); }
+  radioStatus();
+}
+function radioStatus() {
+  var tiles = document.querySelectorAll('#rows .preset');
+  for (var i = 0; i < tiles.length; i++) {
+    var live = player && player.slot === i;
+    tiles[i].classList.toggle('tuned', !!live);
+    tiles[i].classList.toggle('loading', !!live && !player.ready);
+    var meter = tiles[i].querySelector('small u');
+    if (meter) {
+      meter.style.width = live && player.progress ? player.progress : '0%';
+      tiles[i].classList.toggle('measured', !!live && !!player.progress);
+    }
+    tiles[i].classList.toggle('playing', !!live && !!player.ready);
+    tiles[i].querySelector('small strong').textContent = live ? (player.ready ? 'LIVE' : player.progress || '…') : '';
+  }
+  showIdleRadio();
+}
+// Keep this display outside the focusable rows. The audio element never moves.
+function showIdleRadio() {
+  var box = $('idleRadio');
+  if (!S.idle || !player || !player.ready) {
+    if (box.firstChild) { box.innerHTML = ''; box.className = ''; box.sourceTile = null; }
+    return;
+  }
+  var tile = document.querySelector('#rows .preset.playing');
+  if (!tile) return;
+  if (box.sourceTile !== tile) {
+    var copy = tile.cloneNode(true);
+    copy.className = 'preset glass tuned playing';
+    var logo = copy.querySelector('img');
+    if (logo) logo.onerror = function () { this.style.display = 'none'; };
+    box.innerHTML = '';
+    box.appendChild(copy);
+    box.sourceTile = tile;
+  }
+  box.className = 'on';
+}
+function tune(i, direct) {
+  cancelStart(); retrySlot = -1;
+  var station = S.state.radio.stations[i];
+  if (player && player.slot === i) return stopRadio();
+  if (!station || !station.url) return toast(LANG === 'de' ? 'Stream-URL unter Internetradio im Dashboard eintragen' : 'Set the stream URL in the dashboard under Internet radio');
+  stopRadio();
+  var a = new Audio(), p = player = { audio: a, slot: i, url: station.url, ready: false };
+  function fail() {
+    if (player !== p) return;
+    stopRadio();
+    toast((LANG === 'de' ? 'Stream nicht verfügbar: ' : 'Stream unavailable: ') + (station.name || (i + 1)));
+  }
+  // Measure only the contiguous playable range at the playhead.
+  var goal = S.state.radio.bufferSeconds;
+  if (typeof goal !== 'number') goal = 10;
+  if (direct) goal = 0;
+  var strict = !!S.state.radio.strictBuffer;
+  function ahead() {
+    var t = a.currentTime, ranges = a.buffered;
+    if (!ranges) return 0;
+    for (var n = 0; n < ranges.length; n++) {
+      if (ranges.start(n) <= t + 0.05 && ranges.end(n) > t) return ranges.end(n) - t;
+    }
+    return 0;
+  }
+  function timeout() {
+    clearTimeout(p.timer);
+    p.timer = setTimeout(fail, 20000);
+  }
+  // A playing event alone can precede advancing media time on TV engines.
+  function resetClock() {
+    p.lastTime = a.currentTime;
+    p.steps = 0;
+    p.moved = 0;
+  }
+  function watchClock() {
+    if (player !== p || p.poll || !p.started) return;
+    var now = Date.now(), t = a.currentTime, delta = t - p.lastTime;
+    p.lastTime = t;
+    if (a.paused || a.seeking || a.readyState < 2 || delta < 0 || delta > 1.5) {
+      resetClock();
+    } else if (delta > 0) {
+      p.lastMove = now;
+      p.steps++;
+      p.moved += delta;
+      if (!p.ready && p.steps >= 2 && p.moved >= 0.4) {
+        clearTimeout(p.timer);
+        p.ready = true;
+        if (!p.remembered) {
+          p.remembered = true;
+          api('/api/radio/played', {slot:i+1, url:p.url}).catch(function () { toast('Could not remember the station.'); });
+        }
+        radioStatus();
+      }
+    }
+    if (now - p.lastMove >= 1500) {
+      resetClock();
+      if (p.ready) { p.ready = false; p.progress = ''; radioStatus(); timeout(); }
+    }
+  }
+  function play(reason) {
+    if (player === p && window.console && window.console.info)
+      window.console.info('[Lumen Radio] ' + reason + ' | ' + ahead().toFixed(2) + ' s / ' + goal + ' s');
+    if (player !== p) return;
+    clearInterval(p.poll); p.poll = null;
+    p.started = false;
+    p.progress = ''; radioStatus(); timeout();
+    try {
+      var promise = a.play();
+      if (promise && promise.catch) promise.catch(function (error) {
+        if (player !== p || p.poll || p.ready) return;
+        if (error && error.name === 'NotAllowedError') {
+          stopRadio();
+          if (strict && goal > 0) {
+            toast('Autoplay blocked. Allow sound for this site.', 8500);
+            return;
+          }
+          retrySlot = i;
+          toast('Autoplay blocked. Press OK to play.', 12000);
+        } else fail();
+      });
+    } catch (e) { fail(); }
+  }
+  function fill() {
+    p.started = false;
+    clearTimeout(p.timer);
+    var start = Date.now(), changed = start, best = 0;
+    function check() {
+      if (player !== p) return;
+      var seconds = ahead(), now = Date.now();
+      if (seconds > best + 0.05) { best = seconds; changed = now; }
+      // Some TV engines cap preload or report no ranges until play().
+      if (seconds >= goal) { play('Buffer target reached'); return; }
+      var expired = now - start >= goal * 1000 + 10000;
+      if (strict && expired) {
+        stopRadio();
+        toast('Buffer target not reached (' + seconds.toFixed(1) + ' / ' + goal + ' s). Disable strict buffering in the dashboard.', 8500);
+        return;
+      }
+      if (!strict && (now - changed >= 5000 || expired)) {
+        play('Limited buffer reporting'); return;
+      }
+      // Report measured progress only. A stalled or unavailable estimate is indeterminate.
+      var label = seconds > 0 && now - changed < 1250 ? Math.floor(seconds * 100 / goal) + '%' : '';
+      if (p.progress !== label) { p.progress = label; radioStatus(); }
+    }
+    p.poll = setInterval(check, 250);
+    check();
+  }
+  a.onerror = a.onended = fail;
+  a.onwaiting = function () {
+    if (player !== p || p.poll) return;
+    p.started = false;
+    if (!p.ready) return;
+    p.ready = false; p.progress = ''; radioStatus();
+    if (goal > 0) { a.pause(); fill(); }
+    else timeout();
+  };
+  a.onplaying = function () {
+    if (player !== p || p.poll || a.paused) return;
+    if (p.started) return;
+    p.started = true;
+    p.lastMove = Date.now();
+    resetClock();
+    if (!p.watch) p.watch = setInterval(watchClock, 250);
+  };
+  try {
+    a.preload = 'auto';
+    a.src = station.url;
+    if (goal > 0) { a.load(); fill(); }
+    else play('Immediate start');
+  } catch (e) { fail(); }
+}
+function radioRow(rows, radio) {
+  if (!radio || !radio.enabled) return '';
+  rows.push('radio');
+  var html = '<div class="row" data-r="radio"><h2>Radio<span>OK · Play / Stop</span></h2><div class="strip"><div class="track">';
+  for (var i = 0; i < 6; i++) {
+    var s = radio.stations[i] || {};
+    html += '<div class="tile preset glass"><b>0' + (i + 1) +
+      (s.logo ? '<img alt="" src="' + esc(s.logo) + '">' : '') + '</b><span>' +
+      esc(s.name || (LANG === 'de' ? 'Sender ' : 'Station ') + (i + 1)) + '</span><small><strong></strong><u></u><em aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em></small></div>';
+  }
+  return html + '</div></div></div>';
+}
 function buildRows() {
   var st = S.state, html = '', rows = [], mini = st.style === 'minimal';
   var restyled = S.mini !== undefined && S.mini !== mini;   // after a change of look the focus goes back to the apps
   S.mini = mini;
+  var radio = st.radio;
+  if (player && (!radio || !radio.enabled || !radio.stations[player.slot] || radio.stations[player.slot].url !== player.url)) stopRadio();
   if (mini) {
     // the Home cards, when shown, sit just above the tiles (Up from the row)
     if (st.haCards) { html += '<div class="row" data-r="ha"><h2>' + L.home + '<span id="hahint">' + L.hold + '</span></h2><div class="strip"><div class="track" id="hatrack"></div></div></div>'; rows.push('ha'); }
+    html += radioRow(rows, radio);
     var tiles = (st.rows.apps ? st.apps.map(function (a) { return appTile(a, ''); }) : []).concat(st.rows.inputs ? st.inputs.map(srcTile) : []);
     if (tiles.length) { html += '<div class="row" data-r="apps"><div class="strip"><div class="track">' + tiles.join('') + '</div></div></div>'; rows.push('apps'); }
     var was = S.rows[S.focus.row];
@@ -329,6 +551,7 @@ function buildRows() {
       '</div></div></div>';
     rows.push('apps');
   }
+  html += radioRow(rows, radio);
   if (st.rows.inputs && st.inputs.length) {
     var ports = st.inputs.filter(function (i) { return i.family === 'hdmi' && i.connected; }).map(function (i) { return (i.label || '').replace(/^HDMI\s*/i, ''); });
     var note = ports.length ? L.on + ports.join(', ') : '';
@@ -350,6 +573,7 @@ function buildRows() {
   $('rows').innerHTML = html;
   afterRender($('rows'));
   S.rows = rows;
+  $('rows').classList.toggle('compactRows', rows.length === 4);
   if (S.focus.row >= rows.length) S.focus.row = 0;
   if (restyled && rows.indexOf('apps') >= 0) S.focus.row = rows.indexOf('apps');
   renderCards();
@@ -423,6 +647,7 @@ var toastT = null;
 function toast(msg, ms) { $('toast').textContent = msg; $('toast').className = 'on'; clearTimeout(toastT); toastT = setTimeout(function () { $('toast').className = ''; }, ms || 3200); }
 function veil() { $('veil').className = 'on'; setTimeout(function () { $('veil').className = ''; }, 1600); }
 function open(body) {
+  stopRadio();
   veil();
   api('/api/open', body).catch(function (e) { $('veil').className = ''; toast(L.cant + e.message); });
 }
@@ -430,6 +655,7 @@ function openApp(a) { return a.special === 'settings' ? openSettings() : a.speci
 function activate() {
   var r = S.rows[S.focus.row], el = items(S.focus.row)[S.focus.idx[S.focus.row]];
   if (!el) return;
+  if (r === 'radio') return tune(S.focus.idx[S.focus.row]);
   if (r === 'apps' && el.dataset.src) return open({ sourceType: parseInt(el.dataset.src, 10) });
   if (r === 'apps') { if (el.dataset.all) return openAll(); if (el.dataset.set) return openSettings(); if (el.dataset.audio) return openAudio(); return open({ slug: el.dataset.slug }); }
   if (r === 'inputs') return open({ sourceType: parseInt(el.dataset.src, 10) });
@@ -589,7 +815,7 @@ function endMove(keep) {
 }
 
 // ---------- quick settings ----------
-var IDLE = [0, 1, 2, 5, 10, 15, 30, 60];
+var IDLE = [0, 0.5, 1, 2, 5, 10, 15, 30, 60];
 function settingRows() {
   var c = S.set.cfg, w = c.wallpaper, rows = [
     { k: 'style', opts: c.styles, val: c.style },
@@ -606,7 +832,7 @@ function settingRows() {
   rows.push({ k: 'inputs', bool: true, val: c.rows.inputs });
   if (c.rows.inputs) rows.push({ k: 'connectedOnly', bool: true, val: c.inputs.connectedOnly });
   if (c.hasCards) rows.push({ k: 'ha', bool: true, val: c.rows.ha });
-  rows.push({ k: 'idle', opts: IDLE, val: c.idleMinutes, fmt: function (v) { return v ? v + L.V.min : L.V.never; } });
+  rows.push({ k: 'idle', opts: IDLE, val: c.idleMinutes, fmt: function (v) { return v === 0.5 ? '30 s' : (v ? v + L.V.min : L.V.never); } });
   return rows;
 }
 function showVal(r) { return r.bool ? (r.val ? L.V.yes : L.V.no) : r.fmt ? r.fmt(r.val) : (L.V[r.val] || r.val); }
@@ -709,8 +935,19 @@ function chooseAudio() {
 // ---------- keys ----------
 var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, ESC: 27, BS: 8, CHUP: 427, CHDN: 428 };
 var okDown = 0, okTimer = null, okLong = false;
+function applyIdleLook() {
+  var row = $('now'), cfg = S.state || {};
+  row.setAttribute('data-position', cfg.idlePosition === 'bottom' ? 'bottom' : 'top');
+  var gray = Math.round(255 * (cfg.idleBrightness == null ? 80 : cfg.idleBrightness) / 100);
+  document.body.classList.toggle('idleInfo', !!(cfg.idleCustom || (cfg.radio && cfg.radio.enabled)));
+  document.body.classList.toggle('idleInk', !!cfg.idleCustom);
+  row.style.color = S.idle && cfg.idleCustom ? 'rgb(' + gray + ',' + gray + ',' + gray + ')' : '';
+}
 function setIdle(on) {
+
   S.idle = on;
+  applyIdleLook();
+  showIdleRadio();
   document.body.classList.toggle('idle', on);
   $('shade').style.opacity = on ? 1 : (S.state ? S.state.darkening / 100 : 1);
 }
@@ -724,6 +961,15 @@ function okPress(e, onLong) {
 }
 document.addEventListener('keydown', function (e) {
   var k = e.keyCode;
+  lastTouch = Date.now();
+  cancelStart();
+  if (retrySlot >= 0) {
+    var retry = retrySlot; retrySlot = -1;
+    if (k === K.OK) {
+      S.lastKey = Date.now(); setIdle(false); $('toast').className = '';
+      e.preventDefault(); tune(retry, true); return;
+    }
+  }
   S.lastKey = Date.now();
   if (S.idle) { setIdle(false); e.preventDefault(); return; }
   if (S.aud) {
@@ -812,18 +1058,38 @@ document.addEventListener('keyup', function (e) {
 });
 
 // ---------- data ----------
+var wakeBusy = false, wakeCheckAt = 0, lastTouch = 0;
+function checkWake() {
+  var now = Date.now(), previous = wakeCheckAt;
+  wakeCheckAt = now;
+  if (document.hidden || !S.state || wakeBusy || !S.state.tvWake) return;
+  if (previous && now - previous > 12000) lastTouch = 0;
+  wakeBusy = true;
+  api('/api/wake', {}).then(function (d) {
+    wakeBusy = false;
+    if (!d.wake || document.hidden || Date.now() - lastTouch < 6000) return;
+    S.state.startup = d.startup; S.state.lastSlot = d.lastSlot;
+    S.lastKey = Date.now(); setIdle(false);
+    if (player && player.ready && !player.audio.paused) return;
+    if (player) stopRadio();
+    powerRequested = true; powerStart();
+  }, function () { wakeBusy = false; });
+}
 function loadState() {
   return api('/api/state').then(function (d) {
     if (S.state && d.build && S.state.build && d.build !== S.state.build) { location.reload(); return; }
     var first = !S.state, st0 = S.state;
-    var sig = JSON.stringify([d.apps, d.inputs, d.currentSource, d.rows, d.labels, d.haCards, d.style]);
+    var sig = JSON.stringify([d.apps, d.inputs, d.currentSource, d.rows, d.labels, d.haCards, d.radio, d.style]);
     if (S.moving && st0) d.apps = st0.apps;   // the row being arranged stays as the user has it
     S.state = d;
+    applyIdleLook();
     document.body.classList.toggle('nolabels', !d.labels);
     document.body.classList.toggle('minimal', d.style === 'minimal');
     if (!S.idle) $('shade').style.opacity = d.darkening / 100;
     if ((first || sig !== S.sig) && !S.moving && !(S.menu && S.menu.where === 'home')) { S.sig = sig; buildRows(); }
     tick();
+    powerStart();
+    checkWake();
     if (d.partial) soon();
   }).catch(function () { soon(); /* the server may be starting */ });
 }
@@ -831,14 +1097,17 @@ function loadState() {
 var soonTimer = null;
 function soon() { if (!soonTimer) soonTimer = setTimeout(function () { soonTimer = null; if (!document.hidden) loadState(); }, 5000); }
 function loadHa() {
-  return api('/api/ha?lang=' + LANG).then(function (d) { S.ha = d; renderWeather(); renderInfo(); if (!S.adjusting && !acting) renderCards(); tick(); }).catch(function () {});
+  return api('/api/ha?lang=' + LANG).then(function (d) { S.ha = d; renderWeather(); renderInfo(); showIdleRadio(); if (!S.adjusting && !acting) renderCards(); tick(); }).catch(function () {});
 }
 function refresh() { loadState().then(loadHa); }
 refresh();
 setInterval(tick, 1000);
+setInterval(checkWake, 3000);
 setInterval(function () { if (!document.hidden) loadState(); }, 60000);
 setInterval(function () { if (!document.hidden) loadHa(); }, 30000);
 document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { cancelStart(); retrySlot = -1; stopRadio(); }
+  else powerStart();
   if (!document.hidden) { S.lastKey = Date.now(); setIdle(false); $('veil').className = ''; refresh(); }
 });
 })();

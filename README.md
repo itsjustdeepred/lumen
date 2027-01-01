@@ -133,7 +133,37 @@ words is left as it was. A full HbbTV app (the red button) is not covered. It ca
 
 It contacts Vetro on 127.0.0.1, Samsung's HbbTV app on the TV's own port 7014 (for the consent banners above),
 Open-Meteo (if the weather comes from the internet), your Home Assistant (if you connect it) and raw.githubusercontent.com (only to download a wallpaper set you choose, checked against its
-SHA-256). The Home Assistant token stays in the Shard's settings on the TV.
+SHA-256). With radio enabled the TV also contacts your chosen logo hosts when displaying logos
+and your stream provider when playing a station. The Home Assistant token stays in the Shard's settings on the TV.
+
+## Internet radio and idle view
+
+In **Vetro Shards → Home → Internet radio**, turn on **Show radio row** and fill in up to six
+station names and direct public audio stream URLs. All slots start empty. Use HTTPS where possible
+and leave credentials out of URLs. Codec support depends on the TV. Upload a logo (PNG, JPEG or WebP
+up to 5 MB) or provide a logo URL. A local upload takes priority until removed.
+
+Press OK on a station to play or stop it. The buffer target is 10 seconds by default (0–60).
+When the TV stops reporting progress, playback can start early. **Require the full buffer** instead
+cancels the attempt after the target time plus 10 seconds. LIVE and the animated bars follow playback
+progress. Hiding Lumen stops playback. Entering the idle view keeps the radio playing.
+
+The idle timeout includes 30 seconds. With the radio row enabled, the idle view keeps the current
+station, clock, weather and configured sensor readings together. **Customize the idle info row**
+works independently of the radio. Choose Top or Bottom and set the text from black (0%) to white
+(100%). This leaves the wallpaper and uploaded logos unchanged.
+
+### Optional startup (experimental)
+
+Enable **Open Lumen on power on or wake** to request a launch after boot or a detected wake.
+Enable radio playback separately. Select a fixed slot or play a station once to remember it, even
+after a manual stop. The optional 0–30 second delay precedes buffering. In the local preview,
+**Simulate power on** tests station selection and playback without launching a TV app.
+
+Boot time, Vetro reconnects and timer gaps are hints. A reconnect can trigger a false wake.
+Lumen checks the display and foreground app before requesting a launch. An unknown foreground app,
+another app or a screen saver can prevent startup. An HDMI input shown by the TV viewer may be
+covered. Firmware and autoplay restrictions vary. Both switches default to off.
 
 ## Build and preview
 

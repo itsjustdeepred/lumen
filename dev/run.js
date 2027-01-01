@@ -2,6 +2,7 @@
 // the Shard's Home on :18131 and its settings page on :18100. Run `python3 dev/make-demo.py` once first.
 //   node dev/run.js                 everything made up (what the README's screenshots show)
 //   HA_URL=… HA_TOKEN=… node dev/run.js   a real Home Assistant, read only: actions are logged, not sent
+process.env.LUMEN_PREVIEW = '1';
 process.env.LUMEN_SHARE = __dirname + '/demo/share';
 process.env.LUMEN_DRY = process.env.LUMEN_DRY || '1';
 process.env.LUMEN_METEO = 'http://127.0.0.1:18124';
