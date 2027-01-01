@@ -11,6 +11,9 @@ the Home key is pressed (Vetro → Launcher → Custom launcher). Setup is descr
 
 ## What it talks to
 
+- Optional Internet radio contacts the configured remote logo hosts when rendering the row and
+  the chosen audio stream when playback starts. Uploaded logos are served locally.
+
 - Vetro on 127.0.0.1: the app row from the launcher's lists, app icons, the list of inputs, and switching input.
 - Samsung's HbbTV app on the TV's own port 7014 (its DevTools port), only while Vetro TV Tuner is on screen and with
   "Consent banners get the remote" on: one `Runtime.evaluate` about once a second that reads the broadcaster's page's
@@ -38,6 +41,10 @@ package's process on 127.0.0.1 but does let it reach the TV's LAN address. A req
 
 ## Commands it runs (`exec`)
 
+- Optional automatic launch reads the display state, foreground app and screen saver using
+  `vconftool get` on boot or a possible wake. It can call `app_launcher -s` for the configured
+  Lumen app ID. Both automatic launch and automatic radio playback are off by default.
+
 - `app_launcher -s <appId>`: opens the app you picked on the Home (after `app_launcher -k <appId>` when Vetro's launcher
   list says that app must be closed first).
 - `app_launcher -s org.tizen.tv-viewer`: shows the picture after you pick an input, as Samsung's Home does.
@@ -62,7 +69,10 @@ to Vetro's `/apps/launch`.
 
 ## Data
 
-Settings in `ctx.config`. Wallpapers in `/opt/usr/home/owner/share/lumen/walls`, the audio helper in `…/lumen/bin`.
+Settings in `ctx.config` include any station URLs and a fingerprint of the last played URL.
+Use public links without credentials. Uploaded logos are stored by slot as 192 × 192 PNGs in
+`/opt/usr/home/owner/share/lumen/radio`. Removing a logo deletes that slot’s file.
+Wallpapers in `/opt/usr/home/owner/share/lumen/walls`, the audio helper in `…/lumen/bin`.
 
 ## The TV app
 

@@ -356,3 +356,98 @@ if (fs.existsSync(helperScript)) test('helper verification compares the DLL, its
     assert.throws(() => verifyHelper(dll, rc, file(dll, '0'.repeat(64), rc)), /declares/);
     assert.throws(() => verifyHelper(dll, rc, file(dll, sha, Buffer.from('{}'))), /runtimeconfig/);
 });
+
+test('radio presets are limited, checked and survive unrelated edits', () => {
+    const radio = {enabled: true, stations: [{name:' Test ',url:'https://example.org/live',logo:'javascript:void(0)'}, ...Array(6).fill({url:'file:///tmp/x'})]};
+    const cfg = lumen.cleanConfig({radio});
+    assert.equal(cfg.radio.stations.length,6);
+    assert.equal(lumen.cleanConfig({radio:{stations:cfg.radio.stations.slice(0,5)}}).radio.stations.length,5);
+    assert.deepEqual(cfg.radio.stations[0],{name:'Test',url:'https://example.org/live',logo:''});
+    assert.equal(cfg.radio.stations[1].url,'');
+    assert.deepEqual(lumen.cleanConfig({idleMinutes:1},cfg).radio,cfg.radio);
+});
+
+test('radio buffer defaults to ten seconds and respects explicit zero, limits and partial updates', () => {
+    const clean = n => lumen.cleanConfig({radio:{bufferSeconds:n}});
+    assert.equal(lumen.cleanConfig({radio:{enabled:true}}).radio.bufferSeconds,10);
+    assert.equal(clean(0).radio.bufferSeconds,0);
+    assert.equal(clean(61).radio.bufferSeconds,60);
+    assert.equal(clean(-5).radio.bufferSeconds,0);
+    assert.equal(lumen.cleanConfig({radio:{enabled:false}},clean(17)).radio.bufferSeconds,17);
+});
+
+test('30 seconds survives settings saves and stays distinct from never and 30 minutes', () => {
+    for (const v of [0, 0.5, '0.5', 1, 2, 5, 10, 15, 30, 60]) {
+        const c = lumen.cleanConfig({idleMinutes:v});
+        assert.equal(c.idleMinutes, Number(v));
+        assert.equal(lumen.cleanConfig({labels:true}, c).idleMinutes, Number(v));
+    }
+});
+
+test('fixed idle row, power preferences and optional strict buffering', () => {
+    const d = lumen.cleanConfig({});
+    assert.equal(d.idlePosition, 'top');
+    assert.equal(d.idleBrightness,80);
+    assert.equal(d.startup.station,0);
+    const cfg = lumen.cleanConfig({startup:{open:true,delay:45,station:6,radio:false},idlePosition:'bottom',idleBrightness:74,radio:{strictBuffer:true}});
+    assert.deepEqual(cfg.startup,{open:true,delay:30,station:6,radio:false});
+    assert.equal(cfg.idleBrightness,75);
+    assert.equal(cfg.radio.strictBuffer,true);
+    assert.equal(lumen.cleanConfig({idlePosition:'rotate'},cfg).idlePosition,'bottom');
+});
+test('only configured streams can become last station, and the URL follows a moved preset', async () => {
+    const a={name:'A',url:'https://example.org/a'}, b={name:'B',url:'https://example.org/b'};
+    const opts={radio:{stations:[a,b]},rows:{inputs:false,apps:false}};
+    const s=await startShard(opts);
+    let key;
+    try {
+        assert.equal((await s.call('POST','/api/radio/played',{slot:2,url:a.url})).status,400);
+        assert.equal((await s.call('POST','/api/radio/played',{slot:2,url:b.url})).status,200);
+        assert.equal((await s.call('GET','/api/state')).body.lastSlot,2);
+        key=s.config().lastRadioKey;
+    } finally {s.stop();}
+    const next=await startShard({...opts,lastRadioKey:key,radio:{stations:[b,a]}});
+    try {assert.equal((await next.call('GET','/api/state')).body.lastSlot,1);} finally {next.stop();}
+});
+
+test('radio and startup are opt-in, with no bundled stations', () => {
+    const d = lumen.cleanConfig({});
+    assert.equal(d.radio.enabled, false);
+    assert.deepEqual(d.radio.stations, []);
+    assert.equal(d.startup.open, false);
+    assert.equal(d.startup.radio, false);
+    assert.equal(d.idleCustom, false);
+    for (const pos of ['top', 'bottom']) {
+        for (const gray of [0, 50, 100]) {
+            const c = lumen.cleanConfig({idleCustom:true, idlePosition:pos, idleBrightness:gray});
+            assert.equal(c.idleCustom,true);
+            assert.equal(c.idleBrightness,gray);
+            assert.equal(lumen.cleanConfig({idlePosition:'center'},c).idlePosition,pos);
+        }
+    }
+});
+
+test('simulated boot requests Lumen once, respects other apps, screen off and opt-out', async () => {
+    const os = require('os'), uptime = os.uptime;
+    os.uptime = () => 10;
+    try {
+        for (const [open, pm, front, expected] of [
+            [true, 1, 'org.tizen.tv-viewer', true],
+            [true, 1, 'other.app', false],
+            [true, 3, 'org.tizen.tv-viewer', false],
+            [false, 1, 'org.tizen.tv-viewer', false]
+        ]) {
+            const launches = [];
+            const s = await startShard({startup:{open}}, {}, async cmd => {
+                if (cmd.startsWith('app_launcher')) launches.push(cmd);
+                return {stdout:[pm, front, 'False'].map(v => 'LUMEN:value = ' + v + ' (T)').join('\n')};
+            });
+            try {
+                await new Promise(resolve => setTimeout(resolve, 1650));
+                assert.equal(launches.length, Number(expected));
+                assert.equal((await s.call('POST','/api/wake',{})).body.wake,expected);
+                assert.equal((await s.call('POST','/api/wake',{})).body.wake,false);
+            } finally { s.stop(); }
+        }
+    } finally { os.uptime = uptime; }
+});

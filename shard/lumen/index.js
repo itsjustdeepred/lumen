@@ -76,6 +76,7 @@ var DEFAULTS = {
     liveTile: true,
     // an Audio tile in the app row: TV speakers, a soundbar on HDMI (ARC), both, optical, paired Bluetooth
     audioTile: true,
+    radio: { enabled: false, bufferSeconds: 10, strictBuffer: false, stations: [] },
     // the numbers this TV uses for "TV + soundbar" and "TV + optical" (two per firmware family), learnt when seen
     audio: { tvArc: 8, tvOptical: 9 },
     // with Vetro TV Tuner on, a broadcaster's consent banner gets the remote until it is answered
@@ -86,6 +87,8 @@ var DEFAULTS = {
     added: [],
     wallpaper: { set: 'landscape', drift: true, crossfade: true },
     darkening: 100,
+    idleCustom: false, idlePosition: 'top', idleBrightness: 80,
+    startup: { open: false, radio: false, station: 0, delay: 0 },
     idleMinutes: 5
 };
 
@@ -190,6 +193,18 @@ function cleanConfig(p, old) {
     if (typeof p.labels === 'boolean') c.labels = p.labels;
     if (STYLES.indexOf(p.style) >= 0) c.style = p.style;
     if (typeof p.liveTile === 'boolean') c.liveTile = p.liveTile;
+    if (p.radio) {
+        if (typeof p.radio.strictBuffer === 'boolean') c.radio.strictBuffer = p.radio.strictBuffer;
+        if (p.radio.bufferSeconds !== undefined) c.radio.bufferSeconds = clampInt(p.radio.bufferSeconds, 0, 60, c.radio.bufferSeconds);
+        if (typeof p.radio.enabled === 'boolean') c.radio.enabled = p.radio.enabled;
+        if (Array.isArray(p.radio.stations)) c.radio.stations = p.radio.stations.slice(0, 6).map(function (item) {
+            item = item || {};
+            function address(v) {
+                return typeof v === 'string' && v.length <= 2048 && /^https?:\/\/[a-z0-9._-]+(?::\d+)?(?:[/?][^\s\\]*)?$/i.test(v.trim()) ? v.trim() : '';
+            }
+            return { name: str(item.name, 48).trim(), url: address(item.url), logo: address(item.logo) };
+        });
+    }
     if (typeof p.audioTile === 'boolean') c.audioTile = p.audioTile;
     if (typeof p.consentKeys === 'boolean') c.consentKeys = p.consentKeys;
     if (p.audio) {
@@ -205,8 +220,18 @@ function cleanConfig(p, old) {
         if (typeof p.wallpaper.drift === 'boolean') c.wallpaper.drift = p.wallpaper.drift;
         if (typeof p.wallpaper.crossfade === 'boolean') c.wallpaper.crossfade = p.wallpaper.crossfade;
     }
+    if (typeof p.idleCustom === 'boolean') c.idleCustom = p.idleCustom;
+    if (['top','bottom'].indexOf(p.idlePosition) >= 0) c.idlePosition = p.idlePosition;
+    if (p.idleBrightness !== undefined) c.idleBrightness = 5 * Math.round(clampInt(p.idleBrightness, 0, 100, c.idleBrightness) / 5);
+    if (p.startup) {
+        ['open','radio'].forEach(function (k) {
+            if (typeof p.startup[k] === 'boolean') c.startup[k] = p.startup[k];
+        });
+        c.startup.station = clampInt(p.startup.station, 0, 6, c.startup.station);
+        c.startup.delay = clampInt(p.startup.delay, 0, 30, c.startup.delay);
+    }
     if (p.darkening !== undefined) c.darkening = clampInt(p.darkening, 0, 100, c.darkening);
-    if (p.idleMinutes !== undefined) c.idleMinutes = clampInt(p.idleMinutes, 0, 120, c.idleMinutes);
+    if (p.idleMinutes !== undefined) c.idleMinutes = (p.idleMinutes === 0.5 || p.idleMinutes === '0.5') ? 0.5 : clampInt(p.idleMinutes, 0, 120, c.idleMinutes);
     if (typeof p.selfAppId === 'string' && (p.selfAppId === '' || APP_ID_RE.test(p.selfAppId))) c.selfAppId = p.selfAppId;
     return c;
 }
@@ -1039,11 +1064,68 @@ module.exports = function (ctx) {
 
     // --- the Home page server ---
 
+    // Keep uploaded images separate from settings so autosaves cannot overwrite them.
+    var radioDir = path.join(DATA, 'radio');
+    function logoPath(slot) {
+        if (typeof slot !== 'number' || slot % 1 !== 0 || slot < 1 || slot > 6) throw new Error('Invalid station slot');
+        return path.join(radioDir, slot + '.png');
+    }
+    function logoVersion(slot) {
+        try { return String(fs.statSync(logoPath(slot)).mtime.getTime()); }
+        catch (e) { return ''; }
+    }
+    function radioVersions() {
+        return [1,2,3,4,5,6].map(logoVersion);
+    }
+    function radioForHome() {
+        var radio = clone(cfg.radio);
+        if (!radio.enabled) return radio;
+        radioVersions().forEach(function (version, i) {
+            if (!version) return;
+            while (radio.stations.length <= i) radio.stations.push({name:'', url:'', logo:''});
+            radio.stations[i].logo = '/radio/' + (i + 1) + '?v=' + version;
+        });
+        return radio;
+    }
+    function serveLogo(slot, res) {
+        fs.readFile(logoPath(slot), function (e, data) {
+            if (e) return send(res, 404, 'text/plain', '');
+            send(res, 200, 'image/png', data);
+        });
+    }
+    function saveLogo(slot, data) {
+        var dest = logoPath(slot);
+        if (data === '') {
+            if (fs.existsSync(dest)) fs.unlinkSync(dest);
+            return;
+        }
+        if (typeof data !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error('Expected PNG');
+        var png = buf(data.slice(22), 'base64');
+        if (png.length < 57 || png.length > 262144 ||
+            png.slice(0,16).toString('hex') !== '89504e470d0a1a0a0000000d49484452' ||
+            png.readUInt32BE(16) !== 192 || png.readUInt32BE(20) !== 192 ||
+            png.slice(-12).toString('hex') !== '0000000049454e44ae426082') throw new Error('Invalid logo');
+        mkdirs(radioDir);
+        fs.writeFileSync(dest + '.tmp', png);
+        fs.renameSync(dest + '.tmp', dest);
+    }
+
+    // Remember only a confirmed station. A URL fingerprint avoids playing a replacement
+    // station accidentally and keeps the address out of the history field.
+    function stationKey(url) { return crypto.createHash('sha256').update(url, 'utf8').digest('hex'); }
+    function lastSlot() {
+        var list = cfg.radio.stations;
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].url && stationKey(list[i].url) === cfg.lastRadioKey) return i + 1;
+        }
+        return 0;
+    }
     function pageState() {
         return Promise.all([cfg.rows.apps ? homeRow() : Promise.resolve({ apps: [] }), cfg.rows.inputs ? inputs() : Promise.resolve({ items: [], current: null })]).then(function (r) {
             var hidden = cfg.hidden || [];
             return {
-                build: BUILD, labels: cfg.labels, style: cfg.style, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
+                build: BUILD, tvWake: enabled(), startup: cfg.startup, lastSlot: lastSlot(), idleCustom: cfg.idleCustom, idlePosition: cfg.idlePosition, idleBrightness: cfg.idleBrightness,
+                radio: radioForHome(), labels: cfg.labels, style: cfg.style, rows: cfg.rows, darkening: cfg.darkening, idleMinutes: cfg.idleMinutes,
                 wallpaper: { drift: cfg.wallpaper.drift, crossfade: cfg.wallpaper.crossfade, versions: wallVersions() },
                 apps: r[0].apps.filter(shownIn(hidden)), appsFrom: r[0].from || null,
                 appsShown: r[0].apps.filter(function (a) { return !a.special && shownIn(hidden)(a); }).length, appsTotal: r[0].apps.filter(function (a) { return !a.special; }).length,
@@ -1052,6 +1134,78 @@ module.exports = function (ctx) {
                 partial: !!cfg.rows.apps && !invOk
             };
         });
+    }
+
+    // Agent reconnect is a wake hint, not proof: also check display and foreground.
+    var alive = false, beat, pending, serial = 0, down = 0, tickAt = 0, fired = 0, until = 0;
+    var wakeNote = 'Waiting for power on';
+    function note(s) { wakeNote = new Date().toISOString().slice(11,19) + ' UTC · ' + s; }
+    function disarm() { serial++; clearTimeout(pending); pending = null; until = 0; }
+    function enabled() {
+        return alive && cfg.startup.open && process.env.LUMEN_DRY !== '1' && process.env.LUMEN_PREVIEW !== '1';
+    }
+    function scheduleWake(reason) {
+        if (!enabled() || pending || Date.now() - fired < 10000) return;
+        var id = ++serial, tries = 0;
+        note(reason);
+        function valid() { return id === serial && enabled(); }
+        function retry() {
+            if (!valid()) return;
+            until = 0;
+            if (++tries < 6) pending = setTimeout(probe, 1800);
+            else { pending = null; until = 0; note(reason + ' · Start failed (TV service or app)'); }
+        }
+        function probe() {
+            if (!valid()) return;
+            if (!listening) return retry();
+            exec('for k in memory/pm/state memory/appfw/current_fullscreen_appid memory/window_system/screensaver_on_off; do echo "LUMEN:$(vconftool get $k 2>/dev/null)"; done', 4000).then(function (r) {
+                if (!valid()) return;
+                var fields = String(r.stdout || '').split('LUMEN:');
+                function value(i) { return ((fields[i] || '').match(/value\s*=\s*([^\s(]+)/) || [])[1] || ''; }
+                var pm = value(1), front = value(2), saver = value(3);
+                if (pm !== '1' && pm !== '2') return retry();
+                if (/^(1|true)$/i.test(saver)) { pending = null; note('Screen saver active'); return; }
+                if (front && front !== 'org.tizen.tv-viewer' && front !== cfg.selfAppId) {
+                    pending = null; note(reason + ' · Another app in front: ' + front); return;
+                }
+                if (!front) return retry();
+                until = Date.now() + 25000;
+                function done() {
+                    if (!valid()) return;
+                    pending = null; fired = Date.now();
+                    if (until) note(reason + ' · Launch requested');
+                }
+                if (!APP_ID_RE.test(cfg.selfAppId)) { disarm(); note('Missing app ID'); return; }
+                return exec('app_launcher -s ' + shq(cfg.selfAppId), 6000).then(function (out) {
+                    if (out && out.exit_code && Number(out.exit_code) !== 0 && until) return retry();
+                    done();
+                }, retry);
+            }, retry);
+        }
+        pending = setTimeout(probe, 1500);
+    }
+    function agent(up) {
+        if (!enabled()) return;
+        if (!up) { down = Date.now(); disarm(); note('TV service disconnected'); return; }
+        if (down && Date.now() - down >= 3000) scheduleWake('Reconnected');
+        else if (!fired && os.uptime() < 120) scheduleWake('Boot');
+        down = 0;
+    }
+    function watchPower(skipBoot) {
+        alive = true; tickAt = Date.now();
+        if (!enabled()) return;
+        if (!skipBoot && os.uptime() < 120) scheduleWake('Boot');
+        beat = setInterval(function () {
+            var now = Date.now();
+            if (now - tickAt > 15000) scheduleWake('Resumed after a pause');
+            tickAt = now;
+            if (until && now > until) { until = 0; note('No response from Lumen'); }
+        }, 3000);
+    }
+    function claimWake() {
+        if (!enabled() || !until || Date.now() > until) return {wake:false};
+        until = 0; fired = Date.now(); note('Launch acknowledged');
+        return {wake:true, startup:cfg.startup, lastSlot:lastSlot()};
     }
 
     function handle(req, res) {
@@ -1073,6 +1227,7 @@ module.exports = function (ctx) {
         if (req.method === 'GET' && (url === '/' || url === '/index.html')) return fs.readFile(file('home.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); });
         if (req.method === 'GET' && (url === '/home.js' || url === '/home.css')) return fs.readFile(file(url.slice(1)), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, url === '/home.js' ? 'application/javascript; charset=utf-8' : 'text/css; charset=utf-8', d); });
         if (req.method === 'GET' && url === '/fonts.css') return fs.readFile(file('fonts.css'), function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'text/css', d, { 'cache-control': 'max-age=86400' }); });
+        if (req.method === 'GET' && (m = /^\/radio\/([1-6])$/.exec(url))) return serveLogo(+m[1], res);
         if (req.method === 'GET' && url === '/api/state') return pageState().then(function (d) { json(res, d); }, function (e) { json(res, { error: e.message }, 503); });
         if (req.method === 'GET' && url === '/api/allapps') return allAppsForPage().then(function (d) { json(res, { apps: d }); }, function (e) { json(res, { error: e.message }, 503); });
         var lm = /[?&]lang=([A-Za-z-]{2,10})/.exec(req.url);
@@ -1084,6 +1239,18 @@ module.exports = function (ctx) {
             if (!f) return send(res, 404, 'text/plain', '');
             return fs.readFile(f, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'max-age=31536000' }); });
         }
+        if (req.method === 'POST' && url === '/api/wake') { req.resume(); return json(res, claimWake()); }
+        if (req.method === 'POST' && url === '/api/radio/played') return readJson(req, 16384, function (e, p) {
+            var n = p && p.slot;
+            var item = typeof n === 'number' && n >= 1 && n <= 6 && n % 1 === 0 && cfg.radio.stations[n - 1];
+            if (e || !item || !item.url || item.url !== p.url) return json(res, {error:'Station changed'}, 400);
+            var key = stationKey(item.url);
+            if (cfg.lastRadioKey !== key) {
+                try { save(merge(cfg, {lastRadioKey:key})); }
+                catch (err) { return json(res, {error:'Cannot save station'}, 500); }
+            }
+            json(res, {ok:true});
+        });
         if (req.method === 'POST' && url === '/api/open') return readJson(req, 4096, function (e, p) {
             if (e) return json(res, { error: e.message }, 400);
             var job = typeof p.sourceType === 'number' ? openSource(p.sourceType) : p.slug === LIVE_SLUG ? openLive() :
@@ -1255,19 +1422,22 @@ module.exports = function (ctx) {
     }
 
     return {
-        start: function () { cfg = merge(DEFAULTS, safeConfig()); startServer(); startConsent(); },
-        stop: function () { stopServer(); stopConsent(); },
+        start: function () { cfg = merge(DEFAULTS, safeConfig()); startServer(); startConsent(); watchPower(); },
+        onAgent: agent,
+        stop: function () { alive = false; clearInterval(beat); disarm(); stopServer(); stopConsent(); },
         status: function () { return { port: cfg.port, listening: listening, error: lastError, lastPing: lastPing, recent: recent, ha: !!cfg.ha.token, wallpaper: cfg.wallpaper.set,
             consent: { on: !!consent.timer, steppedAside: consent.mine, last: consent.last, recent: consent.recent } }; },
         route: function (req, res, sub) {
             if (sub === 'ui' && req.method === 'GET') { fs.readFile(file('ui.html'), function (e, d) { e ? send(res, 500, 'text/plain', 'missing') : send(res, 200, 'text/html; charset=utf-8', d); }); return true; }
-            if (sub === 'config' && req.method === 'GET') { json(res, { config: publicConfig(), status: { listening: listening, error: lastError, walls: wallVersions(), own: ownWalls() } }); return true; }
+            if (sub === 'config' && req.method === 'GET') { json(res, { config: publicConfig(), status: { wake: wakeNote, preview: process.env.LUMEN_PREVIEW === '1', radioLogos: radioVersions(), listening: listening, error: lastError, walls: wallVersions(), own: ownWalls() } }); return true; }
             if (sub === 'config' && req.method === 'POST') {
                 readJson(req, 65536, function (e, p) {
                     if (e) return json(res, { ok: false, error: e.message }, 400);
                     var portWas = cfg.port;
                     try { save(cleanConfig(p, cfg)); } catch (x) { return json(res, { ok: false, error: x.message }, 500); }
                     haForget(); wxCache = null; wxFailed = 0;
+                    if (!cfg.startup.open) { disarm(); clearInterval(beat); beat = null; }
+                    else if (!beat && enabled()) watchPower(true);
                     if (cfg.port !== portWas) { stopServer(); startServer(); }
                     if (!!cfg.consentKeys !== !!consent.timer) startConsent();
                     json(res, { ok: true, config: publicConfig() });
@@ -1335,6 +1505,25 @@ module.exports = function (ctx) {
                 var ws = /[?&]slot=(morning|afternoon|evening|night)/.exec(req.url), wf = ws && wallFile(ws[1]);
                 if (!wf) { send(res, 404, 'text/plain', ''); return true; }
                 fs.readFile(wf, function (e, d) { e ? send(res, 404, 'text/plain', '') : send(res, 200, 'image/jpeg', d, { 'cache-control': 'private, max-age=60' }); });
+                return true;
+            }
+            if (sub === 'radiologo' && req.method === 'GET') {
+                var slotMatch = /[?&]slot=([1-6])(?:&|$)/.exec(req.url);
+                if (slotMatch) serveLogo(+slotMatch[1], res);
+                else send(res, 400, 'text/plain', '');
+                return true;
+            }
+            if (sub === 'radiologo' && req.method === 'POST') {
+                if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) {
+                    json(res, {ok:false, error:'Expected JSON'}, 415);
+                    return true;
+                }
+                readJson(req, 360000, function (e, p) {
+                    if (e) return json(res, {ok:false, error:e.message}, 400);
+                    try { saveLogo(p.slot, p.data); }
+                    catch (err) { return json(res, {ok:false, error:err.message}, 400); }
+                    json(res, {ok:true, version:logoVersion(p.slot)});
+                });
                 return true;
             }
             if (sub === 'upload' && req.method === 'POST') {
