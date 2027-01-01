@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://itsjustdeepred.github.io/Lumen" version="0.8.1" viewmodes="maximized">
+<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="http://itsjustdeepred.github.io/Lumen" version="0.9.0" viewmodes="maximized">
     <tizen:application id="LumenTV001.Lumen" package="LumenTV001" required_version="3.0"/>
     <author>itsjustdeepred</author>
     <content src="index.html"/>

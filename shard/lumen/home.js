@@ -74,6 +74,8 @@ var T = {
     gone: function (n) { return n + ' uninstalled'; }, failed: 'It did not work: ',
     audio: 'Audio', aTitle: 'Sound output', aOut: { tv: 'TV speakers', arc: 'Soundbar / receiver (HDMI ARC)', tvarc: 'TV + soundbar (HDMI)', opt: 'Optical', tvopt: 'TV + optical' }, aPaired: 'paired',
     aHelp: '↑ ↓ choose · OK switches · Back closes', aRead: 'Asking the TV…', aSwitch: 'Switching…', aConn: function (n) { return 'Connecting to ' + n + '…'; }, aNo: 'The TV refused: ',
+    R: { radio: 'Radio', hint: 'OK · Play / Stop', station: 'Station ', setUrl: 'Set the stream address in Vetro, on the Home page under Internet radio', gone: 'Stream unavailable: ', first: 'Play a station first, or choose the startup station in Vetro.', forgot: 'Could not remember the station.', blocked: 'The TV blocked the sound. Allow sound for this page.', blockedOk: 'The TV blocked the sound. Press OK to play.',
+      short: function (a, b) { return 'Only ' + a + ' of ' + b + ' s buffered. Turn off Require the full buffer in Vetro.'; } },
     settings: 'Settings', sHelp: '↑ ↓ choose · ← → change · Back closes',
     sMore: 'Home Assistant, the place and the entities: on the Home page inside Vetro', sDl: 'Downloading the wallpapers…',
     S: { style: 'Style', set: 'Wallpaper', drift: 'Slow drift', crossfade: 'Fade between times of day', darkening: 'Darkening', wsrc: 'Weather', unit: 'Units',
@@ -97,6 +99,8 @@ var T = {
     gone: function (n) { return n + ' disinstallata'; }, failed: 'Non è riuscito: ',
     audio: 'Audio', aTitle: 'Uscita audio', aOut: { tv: 'Altoparlanti TV', arc: 'Soundbar / ricevitore (HDMI ARC)', tvarc: 'TV + soundbar (HDMI)', opt: 'Ottico', tvopt: 'TV + ottico' }, aPaired: 'accoppiato',
     aHelp: '↑ ↓ scegli · OK cambia · Indietro chiude', aRead: 'Chiedo alla TV…', aSwitch: 'Cambio uscita…', aConn: function (n) { return 'Mi collego a ' + n + '…'; }, aNo: 'La TV ha rifiutato: ',
+    R: { radio: 'Radio', hint: 'OK · Ascolta / Ferma', station: 'Stazione ', setUrl: 'Metti l\'indirizzo dello stream in Vetro, nella pagina Home alla voce Internet radio', gone: 'Stream non disponibile: ', first: 'Ascolta prima una stazione, o scegli in Vetro quella di avvio.', forgot: 'Non sono riuscito a ricordare la stazione.', blocked: 'La TV ha bloccato l\'audio. Consenti l\'audio per questa pagina.', blockedOk: 'La TV ha bloccato l\'audio. Premi OK per ascoltare.',
+      short: function (a, b) { return 'Solo ' + a + ' di ' + b + ' s in memoria. Spegni Require the full buffer in Vetro.'; } },
     settings: 'Impostazioni', sHelp: '↑ ↓ scegli · ← → cambia · Indietro chiude',
     sMore: 'Home Assistant, città ed entità: nella pagina Home dentro Vetro', sDl: 'Scarico gli sfondi…',
     S: { style: 'Stile', set: 'Sfondo', drift: 'Movimento lento', crossfade: 'Dissolvenza tra le fasce', darkening: 'Oscuramento', wsrc: 'Meteo', unit: 'Unità',
@@ -120,6 +124,8 @@ var T = {
     gone: function (n) { return n + ' desinstalada'; }, failed: 'No ha funcionado: ',
     audio: 'Audio', aTitle: 'Salida de sonido', aOut: { tv: 'Altavoces del TV', arc: 'Barra de sonido / receptor (HDMI ARC)', tvarc: 'TV + barra de sonido (HDMI)', opt: 'Óptica', tvopt: 'TV + óptica' }, aPaired: 'emparejado',
     aHelp: '↑ ↓ elegir · OK cambia · Atrás cierra', aRead: 'Preguntando al TV…', aSwitch: 'Cambiando…', aConn: function (n) { return 'Conectando con ' + n + '…'; }, aNo: 'El TV lo ha rechazado: ',
+    R: { radio: 'Radio', hint: 'OK · Escuchar / Parar', station: 'Emisora ', setUrl: 'Pon la dirección del stream en Vetro, en la página Home, en Internet radio', gone: 'Stream no disponible: ', first: 'Escucha antes una emisora, o elige en Vetro la de inicio.', forgot: 'No se pudo recordar la emisora.', blocked: 'La TV bloqueó el sonido. Permite el sonido para esta página.', blockedOk: 'La TV bloqueó el sonido. Pulsa OK para escuchar.',
+      short: function (a, b) { return 'Solo ' + a + ' de ' + b + ' s en memoria. Apaga Require the full buffer en Vetro.'; } },
     settings: 'Ajustes', sHelp: '↑ ↓ elegir · ← → cambiar · Atrás cierra',
     sMore: 'Home Assistant, la ciudad y las entidades: en la página Home dentro de Vetro', sDl: 'Descargando los fondos…',
     S: { style: 'Estilo', set: 'Fondo', drift: 'Movimiento lento', crossfade: 'Fundido entre franjas', darkening: 'Oscurecimiento', wsrc: 'Tiempo', unit: 'Unidades',
@@ -143,6 +149,8 @@ var T = {
     gone: function (n) { return n + ' désinstallée'; }, failed: 'Ça n\'a pas marché : ',
     audio: 'Audio', aTitle: 'Sortie son', aOut: { tv: 'Haut-parleurs TV', arc: 'Barre de son / ampli (HDMI ARC)', tvarc: 'TV + barre de son (HDMI)', opt: 'Optique', tvopt: 'TV + optique' }, aPaired: 'appairé',
     aHelp: '↑ ↓ choisir · OK change · Retour ferme', aRead: 'Je demande à la TV…', aSwitch: 'Changement…', aConn: function (n) { return 'Connexion à ' + n + '…'; }, aNo: 'La TV a refusé : ',
+    R: { radio: 'Radio', hint: 'OK · Écouter / Arrêter', station: 'Station ', setUrl: 'Saisissez l\'adresse du flux dans Vetro, page Home, sous Internet radio', gone: 'Flux indisponible : ', first: 'Écoutez d\'abord une station, ou choisissez dans Vetro celle du démarrage.', forgot: 'Impossible de mémoriser la station.', blocked: 'La TV a bloqué le son. Autorisez le son pour cette page.', blockedOk: 'La TV a bloqué le son. Appuyez sur OK pour écouter.',
+      short: function (a, b) { return 'Seulement ' + a + ' s sur ' + b + ' en mémoire. Désactivez Require the full buffer dans Vetro.'; } },
     settings: 'Réglages', sHelp: '↑ ↓ choisir · ← → modifier · Retour ferme',
     sMore: 'Home Assistant, la ville et les entités : sur la page Home dans Vetro', sDl: 'Téléchargement des fonds…',
     S: { style: 'Style', set: 'Fond d\'écran', drift: 'Mouvement lent', crossfade: 'Fondu entre les moments', darkening: 'Assombrissement', wsrc: 'Météo', unit: 'Unités',
@@ -166,6 +174,8 @@ var T = {
     gone: function (n) { return n + ' desinstalada'; }, failed: 'Não funcionou: ',
     audio: 'Áudio', aTitle: 'Saída de som', aOut: { tv: 'Altifalantes da TV', arc: 'Barra de som / recetor (HDMI ARC)', tvarc: 'TV + barra de som (HDMI)', opt: 'Ótica', tvopt: 'TV + ótica' }, aPaired: 'emparelhado',
     aHelp: '↑ ↓ escolher · OK muda · Voltar fecha', aRead: 'A perguntar à TV…', aSwitch: 'A mudar…', aConn: function (n) { return 'A ligar a ' + n + '…'; }, aNo: 'A TV recusou: ',
+    R: { radio: 'Rádio', hint: 'OK · Ouvir / Parar', station: 'Estação ', setUrl: 'Coloque o endereço do stream no Vetro, na página Home, em Internet radio', gone: 'Stream indisponível: ', first: 'Ouça primeiro uma estação, ou escolha no Vetro a de arranque.', forgot: 'Não foi possível lembrar a estação.', blocked: 'A TV bloqueou o som. Permita o som para esta página.', blockedOk: 'A TV bloqueou o som. Prima OK para ouvir.',
+      short: function (a, b) { return 'Só ' + a + ' de ' + b + ' s em memória. Desligue Require the full buffer no Vetro.'; } },
     settings: 'Definições', sHelp: '↑ ↓ escolher · ← → mudar · Voltar fecha',
     sMore: 'Home Assistant, a cidade e as entidades: na página Home dentro do Vetro', sDl: 'A transferir os fundos…',
     S: { style: 'Estilo', set: 'Fundo', drift: 'Movimento lento', crossfade: 'Transição entre períodos', darkening: 'Escurecimento', wsrc: 'Tempo', unit: 'Unidades',
@@ -189,6 +199,8 @@ var T = {
     gone: function (n) { return n + ' deinstalliert'; }, failed: 'Hat nicht geklappt: ',
     audio: 'Audio', aTitle: 'Tonausgabe', aOut: { tv: 'TV-Lautsprecher', arc: 'Soundbar / Receiver (HDMI ARC)', tvarc: 'TV + Soundbar (HDMI)', opt: 'Optisch', tvopt: 'TV + optisch' }, aPaired: 'gekoppelt',
     aHelp: '↑ ↓ wählen · OK wechselt · Zurück schließt', aRead: 'Frage den Fernseher…', aSwitch: 'Wechsle…', aConn: function (n) { return 'Verbinde mit ' + n + '…'; }, aNo: 'Der Fernseher hat abgelehnt: ',
+    R: { radio: 'Radio', hint: 'OK · Hören / Stopp', station: 'Sender ', setUrl: 'Stream-Adresse in Vetro eintragen, Seite Home, unter Internet radio', gone: 'Stream nicht verfügbar: ', first: 'Zuerst einen Sender hören oder in Vetro den Startsender wählen.', forgot: 'Der Sender konnte nicht gemerkt werden.', blocked: 'Die TV hat den Ton blockiert. Ton für diese Seite erlauben.', blockedOk: 'Die TV hat den Ton blockiert. OK drücken zum Hören.',
+      short: function (a, b) { return 'Nur ' + a + ' von ' + b + ' s gepuffert. Require the full buffer in Vetro ausschalten.'; } },
     settings: 'Einstellungen', sHelp: '↑ ↓ wählen · ← → ändern · Zurück schließt',
     sMore: 'Home Assistant, Ort und Entitäten: auf der Home-Seite in Vetro', sDl: 'Hintergründe werden geladen…',
     S: { style: 'Stil', set: 'Hintergrund', drift: 'Langsame Bewegung', crossfade: 'Überblenden der Tageszeiten', darkening: 'Abdunkeln', wsrc: 'Wetter', unit: 'Einheit',
@@ -324,7 +336,7 @@ function powerStart() {
   if (!st || !st.open || !st.radio || !d.radio.enabled || player) return;
   var slot = (st.station || d.lastSlot) - 1;
   if (slot < 0 || !d.radio.stations[slot] || !d.radio.stations[slot].url) {
-    toast('Play a station first or select a configured startup station.', 6000);
+    toast(L.R.first, 6000);
     return;
   }
   startJob = setTimeout(function () {
@@ -382,13 +394,13 @@ function tune(i, direct) {
   cancelStart(); retrySlot = -1;
   var station = S.state.radio.stations[i];
   if (player && player.slot === i) return stopRadio();
-  if (!station || !station.url) return toast(LANG === 'de' ? 'Stream-URL unter Internetradio im Dashboard eintragen' : 'Set the stream URL in the dashboard under Internet radio');
+  if (!station || !station.url) return toast(L.R.setUrl);
   stopRadio();
   var a = new Audio(), p = player = { audio: a, slot: i, url: station.url, ready: false };
   function fail() {
     if (player !== p) return;
     stopRadio();
-    toast((LANG === 'de' ? 'Stream nicht verfügbar: ' : 'Stream unavailable: ') + (station.name || (i + 1)));
+    toast(L.R.gone + (station.name || (i + 1)));
   }
   // Measure only the contiguous playable range at the playhead.
   var goal = S.state.radio.bufferSeconds;
@@ -428,7 +440,7 @@ function tune(i, direct) {
         p.ready = true;
         if (!p.remembered) {
           p.remembered = true;
-          api('/api/radio/played', {slot:i+1, url:p.url}).catch(function () { toast('Could not remember the station.'); });
+          api('/api/radio/played', {slot:i+1, url:p.url}).catch(function () { toast(L.R.forgot); });
         }
         radioStatus();
       }
@@ -452,11 +464,11 @@ function tune(i, direct) {
         if (error && error.name === 'NotAllowedError') {
           stopRadio();
           if (strict && goal > 0) {
-            toast('Autoplay blocked. Allow sound for this site.', 8500);
+            toast(L.R.blocked, 8500);
             return;
           }
           retrySlot = i;
-          toast('Autoplay blocked. Press OK to play.', 12000);
+          toast(L.R.blockedOk, 12000);
         } else fail();
       });
     } catch (e) { fail(); }
@@ -474,7 +486,7 @@ function tune(i, direct) {
       var expired = now - start >= goal * 1000 + 10000;
       if (strict && expired) {
         stopRadio();
-        toast('Buffer target not reached (' + seconds.toFixed(1) + ' / ' + goal + ' s). Disable strict buffering in the dashboard.', 8500);
+        toast(L.R.short(seconds.toFixed(1), goal), 8500);
         return;
       }
       if (!strict && (now - changed >= 5000 || expired)) {
@@ -514,12 +526,12 @@ function tune(i, direct) {
 function radioRow(rows, radio) {
   if (!radio || !radio.enabled) return '';
   rows.push('radio');
-  var html = '<div class="row" data-r="radio"><h2>Radio<span>OK · Play / Stop</span></h2><div class="strip"><div class="track">';
+  var html = '<div class="row" data-r="radio"><h2>' + L.R.radio + '<span>' + L.R.hint + '</span></h2><div class="strip"><div class="track">';
   for (var i = 0; i < 6; i++) {
     var s = radio.stations[i] || {};
     html += '<div class="tile preset glass"><b>0' + (i + 1) +
       (s.logo ? '<img alt="" src="' + esc(s.logo) + '">' : '') + '</b><span>' +
-      esc(s.name || (LANG === 'de' ? 'Sender ' : 'Station ') + (i + 1)) + '</span><small><strong></strong><u></u><em aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em></small></div>';
+      esc(s.name || L.R.station + (i + 1)) + '</span><small><strong></strong><u></u><em aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></em></small></div>';
   }
   return html + '</div></div></div>';
 }

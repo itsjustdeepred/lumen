@@ -80,7 +80,7 @@ The Shard does nothing without its TV app, which the Home key opens. It is not i
 [`wgt/`](https://github.com/itsjustdeepred/lumen/tree/main/wgt) of the project and published on its
 [releases](https://github.com/itsjustdeepred/lumen/releases) as `Lumen.wgt` (unsigned: the installer signs it).
 
-- The release that goes with this Shard version: `Lumen.wgt` 0.8.1, SHA-256 `e82ceb54f365a052c33fba68017bcc71c84f3d8b3aeeaa3c2813891525fe21c4`.
+- The release that goes with this Shard version: `Lumen.wgt` 0.9.0, SHA-256 `aa3d852de1ebc40ed7a266505ce203c640d87cd5c0f3bd6a40159b34556e79f6`.
 - Package `LumenTV001`, app id `LumenTV001.Lumen`.
 - Privileges in its `config.xml`: `http://tizen.org/privilege/internet` (to open the Home page) and
   `http://tizen.org/privilege/tv.inputdevice` (to receive CH +/−, used by the Home Assistant cards).

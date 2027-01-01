@@ -38,6 +38,7 @@ const c = {
   },
   S: { idle: false, state: { radio: { bufferSeconds: 10, stations: [{ url: 'demo' }, { url: 'two' }] } } },
   LANG: 'de',
+  L: { R: { setUrl: '', gone: '', first: '', forgot: '', blocked: '', blockedOk: '', short: () => '' } },
   toast: () => {},
   $: () => ({}),
   document: { querySelectorAll: () => [tile] },

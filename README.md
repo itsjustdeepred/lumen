@@ -138,6 +138,12 @@ and your stream provider when playing a station. The Home Assistant token stays 
 
 ## Internet radio and idle view
 
+Contributed by [thonglorais](https://github.com/thonglorais) ([#1](https://github.com/itsjustdeepred/lumen/pull/1)).
+
+![The radio row, a station playing](docs/screenshots/radio.png)
+
+![At rest with a station playing](docs/screenshots/radio-rest.png)
+
 In **Vetro Shards → Home → Internet radio**, turn on **Show radio row** and fill in up to six
 station names and direct public audio stream URLs. All slots start empty. Use HTTPS where possible
 and leave credentials out of URLs. Codec support depends on the TV. Upload a logo (PNG, JPEG or WebP
